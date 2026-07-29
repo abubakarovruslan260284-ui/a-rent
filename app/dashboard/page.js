@@ -19,7 +19,7 @@ function Today({ properties }) {
           .in('property_id', propIds),
         sb().from('leases')
           .select('id, monthly_rent, status, organizations:tenant_org_id(name), units:unit_id(property_id)')
-          .eq('status', 'active'),
+          .in('status', ['active', 'ending', 'archived']),
         sb().from('units').select('id, property_id, area, rate, phase, floor, vacant_since').in('property_id', propIds),
       ]);
       if (!alive) return;
@@ -38,7 +38,10 @@ function Today({ properties }) {
       Math.max(Number(c.plan_amount || 0) - Number(c.fact_amount || 0), 0);
   });
   const debtors = d.leases
-    .map((l) => ({ name: l.organizations?.name || '—', debt: byLease[l.id] || 0 }))
+    .map((l) => ({
+      name: (l.organizations?.name || '—') + (l.status === 'archived' ? ' · выехал' : ''),
+      debt: byLease[l.id] || 0,
+    }))
     .filter((x) => x.debt > 0)
     .sort((a, b) => b.debt - a.debt);
   const totalDebt = debtors.reduce((s, x) => s + x.debt, 0);

@@ -20,7 +20,8 @@ function More({ properties }) {
   const [msg, setMsg] = useState('');
 
   async function load() {
-    const { data } = await sb().from('services').select('*').eq('property_id', propId).order('created_at');
+    const { data } = await sb().from('services').select('*')
+      .eq('property_id', propId).eq('archived', false).order('created_at');
     setServices(data || []);
   }
   useEffect(() => { setServices(null); load(); }, [propId]);
@@ -39,8 +40,8 @@ function More({ properties }) {
   }
 
   async function delService(s) {
-    if (!window.confirm(`Удалить услугу «${s.title}»? Уже выставленные начисления сохранятся.`)) return;
-    await sb().from('services').delete().eq('id', s.id);
+    if (!window.confirm(`Убрать услугу «${s.title}» в архив? История начислений сохранится.`)) return;
+    await sb().from('services').update({ archived: true }).eq('id', s.id);
     load();
   }
 

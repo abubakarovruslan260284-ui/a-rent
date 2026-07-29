@@ -32,7 +32,7 @@ function MonthView({ properties }) {
       sb().from('leases')
         .select('id, monthly_rent, is_subsidized, units:unit_id(property_id, area), organizations:tenant_org_id(name)')
         .eq('status', 'active'),
-      sb().from('services').select('*').eq('property_id', propId).order('created_at'),
+      sb().from('services').select('*').eq('property_id', propId).eq('archived', false).order('created_at'),
       sb().from('month_locks').select('id').eq('property_id', propId).eq('period', period),
     ]);
     let services = sv || [];
