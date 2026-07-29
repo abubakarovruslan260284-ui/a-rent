@@ -1,93 +1,118 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import AppShell from '@/components/AppShell';
 import { sb } from '@/lib/supabase';
-import { fmtR, fmt, monthKey, monthLabel, shiftMonth } from '@/lib/format';
+import { fmt, fmtR, monthKey, monthLabel } from '@/lib/format';
 
-function Dash({ properties }) {
-  const [period, setPeriod] = useState(monthKey(new Date()));
-  const [propId, setPropId] = useState('all');
-  const [data, setData] = useState(null);
-
+function Today({ properties }) {
   const propIds = properties.map((p) => p.id);
-  const activeIds = propId === 'all' ? propIds : [propId];
+  const [d, setD] = useState(null);
+  const period = monthKey(new Date());
 
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [{ data: charges }, { data: expenses }, { data: units }, { data: allCharges }] = await Promise.all([
-        sb().from('charges').select('property_id, plan_amount, fact_amount, kind').eq('period', period).in('property_id', propIds),
-        sb().from('expenses').select('property_id, plan_amount, fact_amount').eq('period', period).in('property_id', propIds),
-        sb().from('units').select('id, property_id, area, phase'),
-        sb().from('charges').select('property_id, lease_id, plan_amount, fact_amount').in('property_id', propIds),
+      const [{ data: charges }, { data: leases }, { data: units }] = await Promise.all([
+        sb().from('charges')
+          .select('lease_id, property_id, period, plan_amount, fact_amount, kind')
+          .in('property_id', propIds),
+        sb().from('leases')
+          .select('id, monthly_rent, status, organizations:tenant_org_id(name), units:unit_id(property_id)')
+          .eq('status', 'active'),
+        sb().from('units').select('id, property_id, area, rate, phase, floor, vacant_since').in('property_id', propIds),
       ]);
       if (!alive) return;
-      setData({ charges: charges || [], expenses: expenses || [], units: units || [], allCharges: allCharges || [] });
+      setD({ charges: charges || [], leases: leases || [], units: units || [] });
     })();
     return () => { alive = false; };
-  }, [period, propIds.join(',')]);
+  }, []);
 
-  if (!data) return <div className="spin">Считаем…</div>;
+  if (!d) return <div className="spin">Считаем…</div>;
 
-  const inScope = (r) => activeIds.includes(r.property_id);
-  const plan = data.charges.filter(inScope).reduce((s, c) => s + Number(c.plan_amount || 0), 0);
-  const fact = data.charges.filter(inScope).reduce((s, c) => s + Number(c.fact_amount || 0), 0);
-  const exp = data.expenses.filter(inScope).reduce((s, e) => s + Number(e.fact_amount ?? e.plan_amount ?? 0), 0);
-  const debtAll = data.allCharges.filter(inScope)
-    .reduce((s, c) => s + Math.max(Number(c.plan_amount || 0) - Number(c.fact_amount || 0), 0), 0);
-  const unitsIn = data.units.filter(inScope);
-  const totalArea = unitsIn.reduce((s, u) => s + Number(u.area || 0), 0);
-  const leasedArea = unitsIn.filter((u) => u.phase === 'leased').reduce((s, u) => s + Number(u.area || 0), 0);
+  // Долг по арендаторам (все периоды)
+  const byLease = {};
+  d.charges.forEach((c) => {
+    if (!c.lease_id) return;
+    byLease[c.lease_id] = (byLease[c.lease_id] || 0) +
+      Math.max(Number(c.plan_amount || 0) - Number(c.fact_amount || 0), 0);
+  });
+  const debtors = d.leases
+    .map((l) => ({ name: l.organizations?.name || '—', debt: byLease[l.id] || 0 }))
+    .filter((x) => x.debt > 0)
+    .sort((a, b) => b.debt - a.debt);
+  const totalDebt = debtors.reduce((s, x) => s + x.debt, 0);
+
+  // Простой: вакантные/опубликованные помещения
+  const vacant = d.units.filter((u) => u.phase === 'vacant' || u.phase === 'published');
+  const idle = vacant.map((u) => {
+    const days = u.vacant_since ? Math.max(1, Math.round((Date.now() - new Date(u.vacant_since)) / 86400000)) : null;
+    const monthly = Number(u.rate || 0) * Number(u.area || 0);
+    return { u, days, loss: days && monthly ? monthly / 30 * days : 0 };
+  });
+  const idleLoss = idle.reduce((s, x) => s + x.loss, 0);
+  const idleArea = vacant.reduce((s, x) => s + Number(x.area || 0), 0);
+
+  // Текущий месяц
+  const cur = d.charges.filter((c) => c.period === period);
+  const plan = cur.reduce((s, c) => s + Number(c.plan_amount || 0), 0);
+  const fact = cur.reduce((s, c) => s + Number(c.fact_amount || 0), 0);
+  const unpaid = cur.filter((c) => Number(c.fact_amount || 0) < Number(c.plan_amount || 0));
 
   return (
     <div>
-      <div className="chips">
-        <span className={'chip' + (propId === 'all' ? ' on' : '')} onClick={() => setPropId('all')}>Все объекты</span>
-        {properties.map((p) => (
-          <span key={p.id} className={'chip' + (propId === p.id ? ' on' : '')} onClick={() => setPropId(p.id)}>{p.name}</span>
-        ))}
+      <div className={'hero' + (totalDebt === 0 ? ' ok' : '')}>
+        <div className="lbl">Вам должны</div>
+        <div className="big num">{totalDebt === 0 ? 'Все оплатили' : <>{fmt(totalDebt)}<small>₽</small></>}</div>
+        {debtors.length > 0 && (
+          <div className="hchips">
+            {debtors.slice(0, 3).map((x, i) => (
+              <span key={i} className={'hchip' + (i === 0 ? ' hot' : '')}>{x.name} · <b>{fmt(x.debt)} ₽</b></span>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="row" style={{ cursor: 'default' }}>
-        <button className="btn sec sm" style={{ width: 44 }} onClick={() => setPeriod(shiftMonth(period, -1))}>←</button>
-        <b>{monthLabel(period)}</b>
-        <button className="btn sec sm" style={{ width: 44 }} onClick={() => setPeriod(shiftMonth(period, 1))}>→</button>
-      </div>
-
-      <div className="kpi">
-        <div className="card"><div className="l">Начислено (план)</div><div className="v">{fmtR(plan)}</div></div>
-        <div className="card"><div className="l">Собрано (факт)</div><div className="v am">{fmtR(fact)}</div>
-          <div className="n">{plan > 0 ? Math.round(fact / plan * 100) + '% плана' : '—'}</div></div>
-        <div className="card"><div className="l">Долг (всего)</div><div className="v rd">{fmtR(debtAll)}</div>
-          <div className="n">по всем месяцам</div></div>
-        <div className="card"><div className="l">Результат месяца</div>
-          <div className="v gr">{fmtR(fact - exp)}</div><div className="n">расходы {fmtR(exp)}</div></div>
-      </div>
-
-      <div className="card">
-        <div className="l">Заполняемость</div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, margin: '6px 0 4px' }}>
-          <span>Сдано</span>
-          <span className="mono">{fmt(leasedArea)} / {fmt(totalArea)} м²</span>
-        </div>
-        <div style={{ height: 8, background: 'var(--surface2)', borderRadius: 4 }}>
-          <div style={{
-            height: '100%', borderRadius: 4, background: 'var(--green)',
-            width: (totalArea > 0 ? Math.round(leasedArea / totalArea * 100) : 0) + '%',
-          }} />
-        </div>
-      </div>
-
-      {plan === 0 && (
-        <div className="note">
-          За {monthLabel(period).toLowerCase()} начислений нет. Зайдите в «Финансы» и нажмите
-          «Сформировать начисления» — строки создадутся из активных договоров.
-        </div>
+      {vacant.length > 0 && (
+        <Link href="/property" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <div className="idle">
+            <div className="r1">
+              <span>Пустует {fmt(idleArea)} м² · {vacant.length} пом.</span>
+              <span className="loss num">{idleLoss > 0 ? '−' + fmt(idleLoss) + ' ₽' : ''}</span>
+            </div>
+            <div className="r2">открыть шахматку — опубликовать и набрать очередь</div>
+          </div>
+        </Link>
       )}
+
+      <div className="seclbl">Требует внимания</div>
+      {unpaid.length === 0 && plan > 0 && <div className="note">Все начисления {monthLabel(period).toLowerCase()} оплачены 🎉</div>}
+      {plan === 0 && <div className="note">За {monthLabel(period).toLowerCase()} начислений нет — откройте «Месяц» и нажмите «Сформировать».</div>}
+      {unpaid.slice(0, 5).map((c, i) => {
+        const lease = d.leases.find((l) => l.id === c.lease_id);
+        return (
+          <Link key={i} href="/month" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="att">
+              <div className="ico r"><svg className="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg></div>
+              <div><b>{lease?.organizations?.name || c.kind}</b>
+                <div className="sm">не оплачено {fmtR(Number(c.plan_amount) - Number(c.fact_amount || 0))} за {monthLabel(c.period).toLowerCase()}</div></div>
+            </div>
+          </Link>
+        );
+      })}
+
+      <div className="krow">
+        <div className="kpi"><div className="lbl">Собрано · {monthLabel(period).split(' ')[0].toLowerCase()}</div>
+          <div className="v am num">{fmtR(fact)}</div>
+          <div className="n">{plan > 0 ? Math.round(fact / plan * 100) + '% плана' : 'план не сформирован'}</div></div>
+        <div className="kpi"><div className="lbl">План месяца</div>
+          <div className="v num">{fmtR(plan)}</div>
+          <div className="n">{properties.length} объект(а)</div></div>
+      </div>
     </div>
   );
 }
 
 export default function Page() {
-  return <AppShell>{(ctx) => <Dash {...ctx} />}</AppShell>;
+  return <AppShell>{(ctx) => <Today {...ctx} />}</AppShell>;
 }

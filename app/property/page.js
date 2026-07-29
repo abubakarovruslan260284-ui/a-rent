@@ -4,113 +4,260 @@ import AppShell from '@/components/AppShell';
 import { sb } from '@/lib/supabase';
 import { fmt, fmtR } from '@/lib/format';
 
-const UNIT_TYPES = ['Офис', 'Склад', 'Ресторан', 'Магазин', 'Медицина', 'Образование', 'Спорт', 'Производство', 'Другое'];
-const PHASES = { vacant: ['Свободно', 'bg-am'], published: ['Опубликовано', 'bg-am'], negotiation: ['Переговоры', 'bg-am'], leased: ['Сдано', 'bg-gr'], vacating: ['Освобождается', 'bg-rd'] };
+const UNIT_TYPES = ['Офис', 'Склад', 'Ресторан', 'Магазин', 'Медицина', 'Образование', 'Спорт', 'Производство', 'Квартира', 'Другое'];
 
-function PropertyView({ properties }) {
+function ObjectView({ properties }) {
   const [propId, setPropId] = useState(properties[0]?.id || null);
+  const [view, setView] = useState('chess');
   const [units, setUnits] = useState(null);
   const [leases, setLeases] = useState([]);
+  const [charges, setCharges] = useState([]);
+  const [sel, setSel] = useState(null);       // выбранное помещение (карточка)
   const [adding, setAdding] = useState(false);
-  const [nu, setNu] = useState({ floor: '1', area: '', unit_type: 'Офис' });
-  const [err, setErr] = useState('');
+  const [nu, setNu] = useState({ floor: '1', area: '', rate: '', unit_type: 'Офис' });
+  const [settle, setSettle] = useState({ name: '', rent: '', deposit: '', subsidized: false });
+  const [msg, setMsg] = useState('');
 
   async function load() {
     if (!propId) return;
-    const [{ data: u }, { data: l }] = await Promise.all([
+    const [{ data: u }, { data: l }, { data: c }] = await Promise.all([
       sb().from('units').select('*').eq('property_id', propId).order('sort'),
-      sb().from('leases').select('id, unit_id, monthly_rent, is_subsidized, status, organizations:tenant_org_id(name)').eq('status', 'active'),
+      sb().from('leases')
+        .select('id, unit_id, monthly_rent, is_subsidized, deposit, status, organizations:tenant_org_id(id,name)')
+        .eq('status', 'active'),
+      sb().from('charges').select('lease_id, plan_amount, fact_amount').eq('property_id', propId),
     ]);
-    setUnits(u || []);
-    setLeases(l || []);
+    setUnits(u || []); setLeases(l || []); setCharges(c || []);
   }
-  useEffect(() => { setUnits(null); load(); }, [propId]);
+  useEffect(() => { setUnits(null); setSel(null); load(); }, [propId]);
+
+  if (!units) return <div className="spin">Загрузка…</div>;
+
+  const leaseByUnit = {}; leases.forEach((l) => { leaseByUnit[l.unit_id] = l; });
+  const debtByLease = {};
+  charges.forEach((c) => {
+    if (!c.lease_id) return;
+    debtByLease[c.lease_id] = (debtByLease[c.lease_id] || 0) +
+      Math.max(Number(c.plan_amount || 0) - Number(c.fact_amount || 0), 0);
+  });
+  const floors = [...new Set(units.map((u) => String(u.floor)))]
+    .sort((a, b) => Number(b) - Number(a));
+  const unitClass = (u) => {
+    const l = leaseByUnit[u.id];
+    if (l) return (debtByLease[l.id] || 0) > 0 ? 'u-debt' : (l.is_subsidized ? 'u-lg' : 'u-ok');
+    return u.phase === 'published' ? 'u-pub' : '';
+  };
 
   async function addUnit() {
-    setErr('');
-    if (!(Number(nu.area) > 0)) { setErr('Укажите площадь'); return; }
+    setMsg('');
+    if (!(Number(nu.area) > 0)) { setMsg('Укажите площадь'); return; }
     const { error } = await sb().from('units').insert({
       property_id: propId, floor: String(nu.floor), area: Number(nu.area),
-      unit_type: nu.unit_type, phase: 'vacant', sort: (units?.length || 0) + 1,
+      rate: Number(nu.rate) || null, unit_type: nu.unit_type, phase: 'vacant',
+      vacant_since: new Date().toISOString().slice(0, 10), sort: units.length + 1,
     });
-    if (error) { setErr(error.message); return; }
-    setAdding(false); setNu({ floor: '1', area: '', unit_type: 'Офис' });
-    load();
+    if (error) { setMsg(error.message); return; }
+    setAdding(false); setNu({ floor: '1', area: '', rate: '', unit_type: 'Офис' }); load();
   }
 
   async function setPhase(u, phase) {
     await sb().from('units').update({ phase }).eq('id', u.id);
-    load();
+    setSel(null); load();
   }
 
-  if (!units) return <div className="spin">Загрузка…</div>;
+  async function settleIn(u) {
+    setMsg('');
+    try {
+      if (!settle.name.trim()) throw new Error('Название арендатора');
+      const rent = Number(String(settle.rent).replace(/\s/g, '')) || 0;
+      const { data: org, error: e1 } = await sb().from('organizations')
+        .insert({ name: settle.name.trim(), kind: 'tenant' }).select().single();
+      if (e1) throw e1;
+      const { data: lease, error: e2 } = await sb().from('leases').insert({
+        unit_id: u.id, tenant_org_id: org.id, monthly_rent: rent,
+        is_subsidized: !!settle.subsidized,
+        deposit: Number(String(settle.deposit).replace(/\s/g, '')) || 0,
+        start_date: new Date().toISOString().slice(0, 10),
+      }).select().single();
+      if (e2) throw e2;
+      await sb().from('units').update({ phase: 'leased', vacant_since: null }).eq('id', u.id);
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      await sb().from('invites').insert({ lease_id: lease.id, code });
+      setSettle({ name: '', rent: '', deposit: '', subsidized: false });
+      setSel(null); load();
+    } catch (e) { setMsg(e.message || String(e)); }
+  }
 
-  const leaseByUnit = {};
-  leases.forEach((l) => { leaseByUnit[l.unit_id] = l; });
-  const floors = [...new Set(units.map((u) => u.floor))].sort((a, b) => Number(b) - Number(a));
+  async function evict(l, u) {
+    if (!window.confirm(`Расторгнуть договор с «${l.organizations?.name}»? История и долг сохранятся.`)) return;
+    await sb().from('leases').update({ status: 'archived', end_date: new Date().toISOString().slice(0, 10) }).eq('id', l.id);
+    await sb().from('units').update({ phase: 'vacant', vacant_since: new Date().toISOString().slice(0, 10) }).eq('id', u.id);
+    setSel(null); load();
+  }
 
+  async function showInvite(leaseId) {
+    const { data } = await sb().from('invites').select('code').eq('lease_id', leaseId).eq('status', 'pending').limit(1);
+    let code = data && data[0] && data[0].code;
+    if (!code) {
+      code = String(Math.floor(100000 + Math.random() * 900000));
+      await sb().from('invites').insert({ lease_id: leaseId, code });
+    }
+    setMsg(`Код приглашения: ${code} — передайте арендатору`);
+  }
+
+  // ---- карточка выбранного помещения ----
+  if (sel) {
+    const u = units.find((x) => x.id === sel);
+    const l = leaseByUnit[u.id];
+    const debt = l ? (debtByLease[l.id] || 0) : 0;
+    const days = u.vacant_since ? Math.max(1, Math.round((Date.now() - new Date(u.vacant_since)) / 86400000)) : null;
+    const loss = days && u.rate ? Number(u.rate) * Number(u.area) / 30 * days : 0;
+    return (
+      <div>
+        <button className="back" onClick={() => { setSel(null); setMsg(''); }}>‹ Объект</button>
+        {l ? (
+          <div>
+            <h1 className="pg">{l.organizations?.name} {debt > 0 && <span className="badge bg-rd" style={{ verticalAlign: 3 }}>долг</span>}</h1>
+            <p className="sub">Этаж {u.floor} · {fmt(u.area)} м² · {u.unit_type}{l.is_subsidized ? ' · льготно' : ''}</p>
+            <div className="krow">
+              <div className="kpi"><div className="lbl">Аренда / мес</div><div className="v num">{l.is_subsidized ? '—' : fmtR(l.monthly_rent)}</div></div>
+              <div className="kpi"><div className="lbl">Баланс</div>
+                <div className={'v num ' + (debt > 0 ? 'rd' : 'gr')}>{debt > 0 ? '−' + fmt(debt) + ' ₽' : '0 ₽'}</div>
+                {Number(l.deposit) > 0 && <div className="n">депозит {fmtR(l.deposit)}</div>}</div>
+            </div>
+            <button className="btn sec sm" onClick={() => showInvite(l.id)}>Код приглашения арендатора</button>
+            <div className="card">
+              <div className="lbl">Публикация занятого помещения</div>
+              <p className="sub" style={{ margin: '0 0 8px' }}>Очередь наберётся заранее — простой после выезда стремится к нулю.</p>
+              <button className="btn sec sm" onClick={() => setPhase(u, 'vacating')}>Опубликовать · статус «Освобождается»</button>
+              {u.phase === 'vacating' && <div className="ok">Опубликовано как «Освобождается»</div>}
+            </div>
+            <button className="btn sec sm" onClick={() => evict(l, u)} style={{ color: 'var(--red)' }}>Расторгнуть договор</button>
+            {msg && <div className="note">{msg}</div>}
+          </div>
+        ) : (
+          <div>
+            <h1 className="pg">{u.unit_type} {fmt(u.area)} м² · этаж {u.floor}
+              {u.phase === 'published' && <span className="badge bg-am" style={{ verticalAlign: 3, marginLeft: 6 }}>опубликовано</span>}</h1>
+            {days && (
+              <div className="idle" style={{ cursor: 'default' }}>
+                <div className="r1"><span>Простой {days} дн.</span><span className="loss num">{loss > 0 ? '−' + fmt(loss) + ' ₽' : ''}</span></div>
+                <div className="r2">{u.rate ? `ставка ${fmt(u.rate)} ₽/м²` : 'ставка не указана — заполните для деньгометра'}</div>
+              </div>
+            )}
+            {u.phase !== 'published'
+              ? <button className="btn sm" onClick={() => setPhase(u, 'published')}>Опубликовать</button>
+              : <button className="btn sec sm" onClick={() => setPhase(u, 'vacant')}>Снять с публикации</button>}
+            <div className="card">
+              <div className="lbl">Заселить арендатора</div>
+              <div className="field"><label>Компания или ФИО</label>
+                <input value={settle.name} onChange={(e) => setSettle({ ...settle, name: e.target.value })} /></div>
+              <div className="grid2">
+                <div className="field"><label>Аренда ₽/мес</label>
+                  <input inputMode="numeric" value={settle.rent} onChange={(e) => setSettle({ ...settle, rent: e.target.value })} /></div>
+                <div className="field"><label>Депозит ₽</label>
+                  <input inputMode="numeric" value={settle.deposit} onChange={(e) => setSettle({ ...settle, deposit: e.target.value })} /></div>
+              </div>
+              <label style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, fontWeight: 600 }}>
+                <input type="checkbox" checked={settle.subsidized} style={{ width: 'auto' }}
+                  onChange={(e) => setSettle({ ...settle, subsidized: e.target.checked })} /> Льготно (без аренды)
+              </label>
+              {msg && <div className="err">{msg}</div>}
+              <button className="btn sm" onClick={() => settleIn(u)}>Заселить</button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---- главный экран объекта ----
   return (
     <div>
-      <div className="chips">
+      <h1 className="pg">Объект</h1>
+      <div className="chips" style={{ marginBottom: 8 }}>
         {properties.map((p) => (
           <span key={p.id} className={'chip' + (propId === p.id ? ' on' : '')} onClick={() => setPropId(p.id)}>{p.name}</span>
         ))}
       </div>
+      <div className="chips">
+        <span className={'chip' + (view === 'chess' ? ' on' : '')} onClick={() => setView('chess')}>Шахматка</span>
+        <span className={'chip' + (view === 'list' ? ' on' : '')} onClick={() => setView('list')}>Список</span>
+      </div>
 
-      {floors.map((f) => (
-        <div key={f}>
-          <p className="sub mono" style={{ margin: '10px 0 6px' }}>ЭТАЖ {f}</p>
-          {units.filter((u) => u.floor === f).map((u) => {
-            const l = leaseByUnit[u.id];
-            const [phaseLabel, phaseClass] = PHASES[u.phase] || PHASES.vacant;
-            return (
-              <div className="row" key={u.id} style={{ cursor: 'default' }}>
-                <div>
-                  <div className="nm">{l ? l.organizations?.name : (u.unit_type || 'Помещение')}</div>
-                  <div className="meta">{fmt(u.area)} м² · {u.unit_type}{l && l.is_subsidized ? ' · льготно' : ''}</div>
-                </div>
-                <div className="amt">
-                  {l ? fmtR(l.monthly_rent) : ''}
-                  <div className="meta"><span className={'badge ' + phaseClass}>{phaseLabel}</span></div>
-                  {!l && u.phase !== 'leased' && (
-                    <div className="meta" style={{ marginTop: 4 }}>
-                      {u.phase === 'vacant'
-                        ? <a href="#" style={{ color: 'var(--accent)' }} onClick={(e) => { e.preventDefault(); setPhase(u, 'published'); }}>опубликовать</a>
-                        : <a href="#" style={{ color: 'var(--dim)' }} onClick={(e) => { e.preventDefault(); setPhase(u, 'vacant'); }}>снять с публикации</a>}
+      {view === 'chess' ? (
+        <div>
+          <p className="sub"><span className="dot dg"></span>Сдано <span className="dot dr" style={{ marginLeft: 8 }}></span>Долг <span className="dot dy" style={{ marginLeft: 8 }}></span>Опубликовано <span className="dot dgr" style={{ marginLeft: 8 }}></span>Льготно</p>
+          {floors.map((f) => (
+            <div key={f}>
+              <div className="fl">ЭТАЖ {f}</div>
+              <div className="units">
+                {units.filter((x) => String(x.floor) === f).map((u) => {
+                  const l = leaseByUnit[u.id];
+                  return (
+                    <div key={u.id} className={'unit ' + unitClass(u)} style={{ flex: Math.max(Number(u.area) || 1, 1) }}
+                      onClick={() => setSel(u.id)}>
+                      <b>{l ? l.organizations?.name : (u.phase === 'published' ? 'Опубликовано' : 'Свободно')}</b>
+                      <span className="a">{fmt(u.area)} м²{l && !l.is_subsidized ? ` · ${fmt(l.monthly_rent)} ₽` : l?.is_subsidized ? ' · льготно' : ''}</span>
                     </div>
-                  )}
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div>
+          {units.map((u) => {
+            const l = leaseByUnit[u.id];
+            const debt = l ? (debtByLease[l.id] || 0) : 0;
+            return (
+              <div className="row" key={u.id} onClick={() => setSel(u.id)}>
+                <div>
+                  <div className="nm">
+                    <span className={'dot ' + (l ? (debt > 0 ? 'dr' : (l.is_subsidized ? 'dgr' : 'dg')) : 'dy')}></span>
+                    {l ? l.organizations?.name : 'Свободно'}
+                  </div>
+                  <div className="meta">этаж {u.floor} · {fmt(u.area)} м² · {u.unit_type}</div>
+                </div>
+                <div className="amt num">
+                  {l ? (l.is_subsidized ? '—' : fmtR(l.monthly_rent)) : ''}
+                  <div className="meta">
+                    {l
+                      ? (debt > 0 ? <span className="badge bg-rd">долг {fmt(debt)}</span> : <span className="badge bg-gr">ок</span>)
+                      : <span className="badge bg-am">{u.phase === 'published' ? 'опубликовано' : 'свободно'}</span>}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
-      ))}
+      )}
 
       {adding ? (
         <div className="card">
           <div className="grid3">
-            <div className="field"><label>Этаж</label>
-              <input value={nu.floor} onChange={(e) => setNu({ ...nu, floor: e.target.value })} /></div>
-            <div className="field"><label>Площадь м²</label>
-              <input inputMode="numeric" value={nu.area} onChange={(e) => setNu({ ...nu, area: e.target.value })} /></div>
-            <div className="field"><label>Тип</label>
-              <select value={nu.unit_type} onChange={(e) => setNu({ ...nu, unit_type: e.target.value })}>
-                {UNIT_TYPES.map((t) => <option key={t}>{t}</option>)}
-              </select></div>
+            <div className="field"><label>Этаж</label><input value={nu.floor} onChange={(e) => setNu({ ...nu, floor: e.target.value })} /></div>
+            <div className="field"><label>Площадь м²</label><input inputMode="numeric" value={nu.area} onChange={(e) => setNu({ ...nu, area: e.target.value })} /></div>
+            <div className="field"><label>Ставка ₽/м²</label><input inputMode="numeric" value={nu.rate} onChange={(e) => setNu({ ...nu, rate: e.target.value })} /></div>
           </div>
-          {err && <div className="err">{err}</div>}
+          <div className="field"><label>Тип</label>
+            <select value={nu.unit_type} onChange={(e) => setNu({ ...nu, unit_type: e.target.value })}>
+              {UNIT_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select></div>
+          {msg && <div className="err">{msg}</div>}
           <div className="btnrow">
             <button className="btn sm" onClick={addUnit}>Добавить</button>
             <button className="btn sec sm" onClick={() => setAdding(false)}>Отмена</button>
           </div>
         </div>
       ) : (
-        <button className="btn sec sm" onClick={() => setAdding(true)}>+ Добавить помещение</button>
+        <button className="btn sec sm" onClick={() => setAdding(true)}>+ Помещение</button>
       )}
     </div>
   );
 }
 
 export default function Page() {
-  return <AppShell>{(ctx) => <PropertyView {...ctx} />}</AppShell>;
+  return <AppShell>{(ctx) => <ObjectView {...ctx} />}</AppShell>;
 }
