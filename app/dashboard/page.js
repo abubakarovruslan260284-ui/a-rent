@@ -83,7 +83,7 @@ function Today({ properties }) {
               <span>Пустует {fmt(idleArea)} м² · {vacant.length} пом.</span>
               <span className="loss num">{idleLoss > 0 ? '−' + fmt(idleLoss) + ' ₽' : ''}</span>
             </div>
-            <div className="r2">открыть шахматку — опубликовать и набрать очередь</div>
+            <div className="r2">открыть шахматку — опубликовать, люди начнут следить</div>
           </div>
         </Link>
       )}

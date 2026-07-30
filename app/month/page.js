@@ -12,14 +12,14 @@ const METHODS = {
   equal: 'поровну',
 };
 
-function MonthView({ properties }) {
+function MonthView({ properties, org }) {
   const [propId, setPropId] = useState(properties[0]?.id || null);
   const [period, setPeriod] = useState(monthKey(new Date()));
   const [d, setD] = useState(null);
   const [utilOpen, setUtilOpen] = useState(false);
   const [svcId, setSvcId] = useState(null);
   const [svcSum, setSvcSum] = useState('');
-  const [newExp, setNewExp] = useState({ title: '', amount: '' });
+  const [newExp, setNewExp] = useState({ title: '', amount: '', shared: false });
   const [msg, setMsg] = useState('');
   const prop = properties.find((p) => p.id === propId);
 
@@ -28,9 +28,10 @@ function MonthView({ properties }) {
       sb().from('charges')
         .select('id, lease_id, period, kind, title, plan_amount, fact_amount, comment, leases:lease_id(organizations:tenant_org_id(name))')
         .eq('property_id', propId).eq('period', period).order('created_at'),
-      sb().from('expenses').select('*').eq('property_id', propId).eq('period', period),
+      sb().from('expenses').select('*').eq('period', period)
+        .or(`property_id.eq.${propId},org_id.eq.${org.id}`),
       sb().from('leases')
-        .select('id, monthly_rent, is_subsidized, units:unit_id(property_id, area), organizations:tenant_org_id(name)')
+        .select('id, monthly_rent, is_subsidized, billing_period, start_date, units:unit_id(property_id, area), organizations:tenant_org_id(name)')
         .eq('status', 'active'),
       sb().from('services').select('*').eq('property_id', propId).eq('archived', false).order('created_at'),
       sb().from('month_locks').select('id').eq('property_id', propId).eq('period', period),
@@ -43,9 +44,14 @@ function MonthView({ properties }) {
       ]).select();
       services = created || [];
     }
+    const myLeases = (ls || []).filter((l) => l.units && l.units.property_id === propId);
+    const ids = myLeases.map((l) => l.id);
+    const { data: tm } = ids.length
+      ? await sb().from('lease_service_terms').select('lease_id,service_id,mode').in('lease_id', ids)
+      : { data: [] };
     setD({
-      charges: ch || [], expenses: ex || [],
-      leases: (ls || []).filter((l) => l.units && l.units.property_id === propId),
+      charges: ch || [], expenses: (ex || []).filter((e) => e.property_id === propId || e.org_id),
+      leases: myLeases, terms: tm || [],
       services, locked: (lk || []).length > 0,
     });
   }
@@ -62,9 +68,19 @@ function MonthView({ properties }) {
   async function generate() {
     setMsg('');
     const done = new Set(rent.map((c) => c.lease_id));
-    const rows = d.leases.filter((l) => !l.is_subsidized && !done.has(l.id)).map((l) => ({
-      property_id: propId, lease_id: l.id, period, kind: 'rent', title: 'Аренда',
-      plan_amount: Number(l.monthly_rent || 0),
+    const m = new Date(period).getMonth(); // 0..11
+    const rows = d.leases.filter((l) => {
+      if (l.is_subsidized || done.has(l.id)) return false;
+      if (l.billing_period === 'quarterly') return m % 3 === 0;           // янв/апр/июл/окт
+      if (l.billing_period === 'yearly')
+        return m === new Date(l.start_date || period).getMonth();          // месяц начала договора
+      return true;                                                         // ежемесячно
+    }).map((l) => ({
+      property_id: propId, lease_id: l.id, period, kind: 'rent',
+      title: l.billing_period === 'quarterly' ? 'Аренда · квартал'
+           : l.billing_period === 'yearly' ? 'Аренда · год' : 'Аренда',
+      plan_amount: Number(l.monthly_rent || 0) *
+        (l.billing_period === 'quarterly' ? 3 : l.billing_period === 'yearly' ? 12 : 1),
     }));
     if (!rows.length) { setMsg('Начисления уже сформированы.'); return; }
     const { error } = await sb().from('charges').insert(rows);
@@ -80,13 +96,19 @@ function MonthView({ properties }) {
   // распределение услуги
   const svc = d.services.find((s) => s.id === svcId) || d.services[0];
   const amount = Number(String(svcSum).replace(/[^\d]/g, '')) || 0;
-  const tenantsArea = d.leases.reduce((s, l) => s + Number(l.units.area || 0), 0);
+  const modeOf = (l) => {
+    if (!svc) return 'separate';
+    const t = (d.terms || []).find((x) => x.lease_id === l.id && x.service_id === svc.id);
+    return t ? t.mode : 'separate';
+  };
+  const participants = d.leases.filter((l) => modeOf(l) === 'separate');
+  const tenantsArea = participants.reduce((s, l) => s + Number(l.units.area || 0), 0);
   const baseArea = svc && svc.method === 'building_area' && prop?.wash_base_area
     ? Number(prop.wash_base_area) : tenantsArea;
-  const calc = !svc ? [] : d.leases.map((l) => {
+  const calc = !svc ? [] : participants.map((l) => {
     let pay = 0, note = '';
     if (svc.method === 'fixed') { pay = Number(svc.fixed_amount || 0); note = 'фикс'; }
-    else if (svc.method === 'equal') { pay = amount / (d.leases.length || 1); note = 'поровну'; }
+    else if (svc.method === 'equal') { pay = amount / (participants.length || 1); note = 'поровну'; }
     else {
       const share = baseArea > 0 ? Number(l.units.area) / baseArea : 0;
       pay = amount * share;
@@ -104,15 +126,31 @@ function MonthView({ properties }) {
       plan_amount: Math.round(c.pay), comment: `${c.note} от ${fmt(amount || c.pay)} ₽`,
     }));
     const { error } = await sb().from('charges').insert(rows);
-    setMsg(error ? error.message : `«${svc.title}»: выставлено ${rows.length} начислений`);
+    let extra = '';
+    if (!error && svc.method === 'building_area' && svc.vacant_to_expense !== false) {
+      const rest = Math.max(baseArea - tenantsArea, 0);
+      const restPay = baseArea > 0 ? Math.round(amount * rest / baseArea) : 0;
+      if (restPay > 0) {
+        await sb().from('expenses').insert({
+          property_id: propId, period, title: `${svc.title} · пустующие площади`,
+          plan_amount: restPay, fact_amount: restPay,
+          comment: `${fmt(rest)} м² из ${fmt(baseArea)} м² — доля собственника`,
+        });
+        extra = ` + ${fmt(restPay)} ₽ за пустующие — в расходы`;
+      }
+    }
+    setMsg(error ? error.message : `«${svc.title}»: выставлено ${rows.length} начислений${extra}`);
     setUtilOpen(false); load();
   }
 
   async function addExpense() {
     if (!newExp.title.trim() || !newExp.amount) return;
     const v = Number(String(newExp.amount).replace(/\s/g, '')) || 0;
-    await sb().from('expenses').insert({ property_id: propId, period, title: newExp.title.trim(), plan_amount: v, fact_amount: v });
-    setNewExp({ title: '', amount: '' }); load();
+    await sb().from('expenses').insert(
+      newExp.shared
+        ? { org_id: org.id, period, title: newExp.title.trim(), plan_amount: v, fact_amount: v }
+        : { property_id: propId, period, title: newExp.title.trim(), plan_amount: v, fact_amount: v });
+    setNewExp({ title: '', amount: '', shared: false }); load();
   }
 
   async function closeMonth() {
@@ -241,7 +279,11 @@ function MonthView({ properties }) {
       <div className="seclbl">Расходы</div>
       {d.expenses.map((e) => (
         <div className="row" key={e.id} style={{ cursor: 'default' }}>
-          <div className="nm">{e.title}</div>
+          <div>
+            <div className="nm">{e.title}</div>
+            {e.org_id && <div className="meta">общий расход · вся организация</div>}
+            {e.comment && <div className="meta">{e.comment}</div>}
+          </div>
           <div className="amt num">{fmtR(e.fact_amount ?? e.plan_amount)}</div>
         </div>
       ))}
@@ -255,6 +297,11 @@ function MonthView({ properties }) {
               <input inputMode="numeric" value={newExp.amount}
                 onChange={(e) => setNewExp({ ...newExp, amount: e.target.value })} /></div>
           </div>
+          <label style={{ fontSize: 11.5, display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4, fontWeight: 600, color: 'var(--dim)' }}>
+            <input type="checkbox" checked={newExp.shared} style={{ width: 'auto' }}
+              onChange={(e) => setNewExp({ ...newExp, shared: e.target.checked })} />
+            Общий расход организации (бухгалтер, налоги — не по объекту)
+          </label>
           <button className="btn sec sm" onClick={addExpense}>+ Расход</button>
         </div>
       )}

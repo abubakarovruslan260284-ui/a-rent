@@ -12,22 +12,30 @@ function ObjectView({ properties }) {
   const [units, setUnits] = useState(null);
   const [leases, setLeases] = useState([]);
   const [charges, setCharges] = useState([]);
+  const [services, setServices] = useState([]);
+  const [terms, setTerms] = useState([]);
   const [sel, setSel] = useState(null);       // выбранное помещение (карточка)
   const [adding, setAdding] = useState(false);
   const [nu, setNu] = useState({ floor: '1', area: '', rate: '', unit_type: 'Офис' });
-  const [settle, setSettle] = useState({ name: '', rent: '', deposit: '', subsidized: false });
+  const [settle, setSettle] = useState({ name: '', rent: '', deposit: '', subsidized: false, billing: 'monthly', payday: '5', scheme: 'postpay' });
   const [msg, setMsg] = useState('');
 
   async function load() {
     if (!propId) return;
-    const [{ data: u }, { data: l }, { data: c }] = await Promise.all([
+    const [{ data: u }, { data: l }, { data: c }, { data: sv }] = await Promise.all([
       sb().from('units').select('*').eq('property_id', propId).order('sort'),
       sb().from('leases')
-        .select('id, unit_id, monthly_rent, is_subsidized, deposit, status, organizations:tenant_org_id(id,name)')
+        .select('id, unit_id, monthly_rent, is_subsidized, deposit, status, billing_period, payment_day, payment_scheme, organizations:tenant_org_id(id,name)')
         .eq('status', 'active'),
       sb().from('charges').select('lease_id, plan_amount, fact_amount').eq('property_id', propId),
+      sb().from('services').select('id,title').eq('property_id', propId).eq('archived', false),
     ]);
+    const ids = (l || []).map((x) => x.id);
+    const { data: tm } = ids.length
+      ? await sb().from('lease_service_terms').select('lease_id,service_id,mode').in('lease_id', ids)
+      : { data: [] };
     setUnits(u || []); setLeases(l || []); setCharges(c || []);
+    setServices(sv || []); setTerms(tm || []);
   }
   useEffect(() => { setUnits(null); setSel(null); load(); }, [propId]);
 
@@ -77,13 +85,15 @@ function ObjectView({ properties }) {
         unit_id: u.id, tenant_org_id: org.id, monthly_rent: rent,
         is_subsidized: !!settle.subsidized,
         deposit: Number(String(settle.deposit).replace(/\s/g, '')) || 0,
+        billing_period: settle.billing, payment_day: Number(settle.payday) || 5,
+        payment_scheme: settle.scheme,
         start_date: new Date().toISOString().slice(0, 10),
       }).select().single();
       if (e2) throw e2;
       await sb().from('units').update({ phase: 'leased', vacant_since: null }).eq('id', u.id);
       const code = String(Math.floor(100000 + Math.random() * 900000));
       await sb().from('invites').insert({ lease_id: lease.id, code });
-      setSettle({ name: '', rent: '', deposit: '', subsidized: false });
+      setSettle({ name: '', rent: '', deposit: '', subsidized: false, billing: 'monthly', payday: '5', scheme: 'postpay' });
       setSel(null); load();
     } catch (e) { setMsg(e.message || String(e)); }
   }
@@ -127,8 +137,39 @@ function ObjectView({ properties }) {
             </div>
             <button className="btn sec sm" onClick={() => showInvite(l.id)}>Код приглашения арендатора</button>
             <div className="card">
+              <div className="lbl">Условия соглашения</div>
+              <table className="t"><tbody>
+                <tr><td>Платежи</td><td className="r">{{ monthly: 'ежемесячно', quarterly: 'поквартально', yearly: 'раз в год' }[l.billing_period] || 'ежемесячно'}</td></tr>
+                <tr><td>День оплаты</td><td className="r">до {l.payment_day || 5} числа</td></tr>
+                <tr><td>Схема</td><td className="r">{{ postpay: 'постоплата', prepay: 'предоплата', first_last: 'первый + последний' }[l.payment_scheme] || 'постоплата'}</td></tr>
+              </tbody></table>
+            </div>
+            <div className="card">
+              <div className="lbl">Услуги по договору</div>
+              <p className="sub" style={{ margin: '0 0 6px' }}>«Не применяется» исключает площадь из общего распределения (кейс: автономное отопление).</p>
+              {services.map((s2) => {
+                const t = terms.find((x) => x.lease_id === l.id && x.service_id === s2.id);
+                const mode = t ? t.mode : 'separate';
+                return (
+                  <div key={s2.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid var(--line)' }}>
+                    <span style={{ font: "600 12px 'Inter'" }}>{s2.title}</span>
+                    <select value={mode} style={{ width: 'auto', padding: '7px 10px', background: 'var(--card2)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)', font: "600 11px 'Inter'" }}
+                      onChange={async (e) => {
+                        await sb().from('lease_service_terms')
+                          .upsert({ lease_id: l.id, service_id: s2.id, mode: e.target.value }, { onConflict: 'lease_id,service_id' });
+                        load();
+                      }}>
+                      <option value="separate">Выставляется отдельно</option>
+                      <option value="included">Входит в аренду</option>
+                      <option value="excluded">Не применяется</option>
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="card">
               <div className="lbl">Публикация занятого помещения</div>
-              <p className="sub" style={{ margin: '0 0 8px' }}>Очередь наберётся заранее — простой после выезда стремится к нулю.</p>
+              <p className="sub" style={{ margin: '0 0 8px' }}>Интересующиеся увидят помещение заранее и начнут следить — простой после выезда стремится к нулю.</p>
               <button className="btn sec sm" onClick={() => setPhase(u, 'vacating')}>Опубликовать · статус «Освобождается»</button>
               {u.phase === 'vacating' && <div className="ok">Опубликовано как «Освобождается»</div>}
             </div>
@@ -157,6 +198,23 @@ function ObjectView({ properties }) {
                   <input inputMode="numeric" value={settle.rent} onChange={(e) => setSettle({ ...settle, rent: e.target.value })} /></div>
                 <div className="field"><label>Депозит ₽</label>
                   <input inputMode="numeric" value={settle.deposit} onChange={(e) => setSettle({ ...settle, deposit: e.target.value })} /></div>
+              </div>
+              <div className="grid3">
+                <div className="field"><label>Платежи</label>
+                  <select value={settle.billing} onChange={(e) => setSettle({ ...settle, billing: e.target.value })}>
+                    <option value="monthly">Ежемесячно</option>
+                    <option value="quarterly">Поквартально</option>
+                    <option value="yearly">Раз в год</option>
+                  </select></div>
+                <div className="field"><label>День оплаты</label>
+                  <input inputMode="numeric" value={settle.payday}
+                    onChange={(e) => setSettle({ ...settle, payday: e.target.value })} /></div>
+                <div className="field"><label>Схема</label>
+                  <select value={settle.scheme} onChange={(e) => setSettle({ ...settle, scheme: e.target.value })}>
+                    <option value="postpay">Постоплата</option>
+                    <option value="prepay">Предоплата</option>
+                    <option value="first_last">Первый + последний</option>
+                  </select></div>
               </div>
               <label style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6, fontWeight: 600 }}>
                 <input type="checkbox" checked={settle.subsidized} style={{ width: 'auto' }}
