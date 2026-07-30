@@ -147,13 +147,20 @@ function MonthView({ properties }) {
             {c.title || 'Аренда'} · план {fmtR(c.plan_amount)}
           </div>
         </div>
-        <div style={{ textAlign: 'right' }}>
+        <div style={{ textAlign: 'right', display: 'flex', gap: 6, alignItems: 'center', flexDirection: 'column' }}>
           {d.locked ? (
             <span className="num" style={{ font: "800 13px 'Inter'" }}>{fmtR(c.fact_amount)}</span>
+          ) : Number(c.fact_amount || 0) >= Number(c.plan_amount || 0) && c.fact_amount !== null ? (
+            <span className="num" style={{ font: "800 13px 'Inter'", color: 'var(--green)' }}>{fmtR(c.fact_amount)}</span>
           ) : (
-            <input className="inline-input" placeholder="факт ₽" inputMode="numeric"
-              defaultValue={c.fact_amount ?? ''}
-              onBlur={(e) => { if (String(c.fact_amount ?? '') !== e.target.value) saveFact(c, e.target.value); }} />
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <input className="inline-input" placeholder="частично ₽" inputMode="numeric"
+                defaultValue={c.fact_amount ?? ''}
+                onBlur={(e) => { if (String(c.fact_amount ?? '') !== e.target.value) saveFact(c, e.target.value); }} />
+              <button title="Оплачено полностью"
+                onClick={() => saveFact(c, String(c.plan_amount))}
+                style={{ width: 38, height: 34, borderRadius: 10, border: '1px solid var(--am-line)', background: 'var(--am-soft)', color: 'var(--am)', font: "800 15px 'Inter'", cursor: 'pointer' }}>✓</button>
+            </div>
           )}
           <div style={{ marginTop: 4 }}>
             {Number(c.fact_amount || 0) >= Number(c.plan_amount || 0) && c.fact_amount !== null
