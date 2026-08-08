@@ -37,7 +37,7 @@ export default function AppShell({ children }) {
         if (!lm) { router.replace('/onboarding'); return; }
         const { data: properties } = await sb()
           .from('properties')
-          .select('id, name, floors_count, floor_area, wash_base_area')
+          .select('id, name, address, kind, floors_count, floor_area, wash_base_area')
           .eq('org_id', lm.org_id)
           .order('created_at');
         if (!properties || properties.length === 0) { router.replace('/onboarding'); return; }
@@ -62,7 +62,7 @@ export default function AppShell({ children }) {
         <div className="logo">A<b>rent</b></div>
         <div className="who">
           <div className="txt">
-            {state.org.name}<br />
+            {state.org.name} · <span style={{ color: 'var(--am)' }}>арендодатель</span><br />
             <a href="#" onClick={async (e) => { e.preventDefault(); await sb().auth.signOut(); router.replace('/login'); }}
               style={{ color: 'var(--faint)' }}>выйти</a>
           </div>

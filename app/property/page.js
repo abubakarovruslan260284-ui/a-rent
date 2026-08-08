@@ -19,6 +19,9 @@ function ObjectView({ properties }) {
   const [nu, setNu] = useState({ floor: '1', area: '', rate: '', unit_type: 'Офис' });
   const [settle, setSettle] = useState({ name: '', rent: '', deposit: '', subsidized: false, billing: 'monthly', payday: '5', scheme: 'postpay' });
   const [msg, setMsg] = useState('');
+  const [editU, setEditU] = useState(null);   // форма изменения помещения
+  const [objEdit, setObjEdit] = useState(false);
+  const [objF, setObjF] = useState(null);
 
   async function load() {
     if (!propId) return;
@@ -66,6 +69,33 @@ function ObjectView({ properties }) {
     });
     if (error) { setMsg(error.message); return; }
     setAdding(false); setNu({ floor: '1', area: '', rate: '', unit_type: 'Офис' }); load();
+  }
+
+  async function saveUnit(u) {
+    const { error } = await sb().from('units').update({
+      floor: String(editU.floor || '—'), area: Number(editU.area) || u.area,
+      rate: Number(editU.rate) || null, unit_type: editU.unit_type,
+    }).eq('id', u.id);
+    if (error) { setMsg(error.message); return; }
+    setEditU(null); load();
+  }
+
+  async function deleteUnit(u) {
+    if (!window.confirm('Удалить помещение? Возможно только если по нему не было договоров.')) return;
+    const { error } = await sb().from('units').delete().eq('id', u.id);
+    if (error) { setMsg('У помещения есть история договоров — удаление невозможно, данные защищены.'); return; }
+    setSel(null); load();
+  }
+
+  async function saveObject() {
+    const num = (x) => Number(String(x).replace(/\s/g, '')) || null;
+    const fc = num(objF.floors), fa = num(objF.floorArea);
+    const { error } = await sb().from('properties').update({
+      name: objF.name.trim() || 'Объект', address: objF.address.trim() || null,
+      floors_count: fc, floor_area: fa, wash_base_area: fc && fa ? fc * fa : null,
+    }).eq('id', propId);
+    if (error) { setMsg(error.message); return; }
+    window.location.reload();
   }
 
   async function setPhase(u, phase) {
@@ -168,6 +198,36 @@ function ObjectView({ properties }) {
               })}
             </div>
             <div className="card">
+              <div className="lbl">Параметры помещения</div>
+              {!editU ? (
+                <div className="btnrow">
+                  <button className="btn sec sm" onClick={() => setEditU({ floor: u.floor, area: u.area, rate: u.rate || '', unit_type: u.unit_type })}>Изменить</button>
+                  {!l && <button className="btn sec sm" style={{ color: 'var(--red)' }} onClick={() => deleteUnit(u)}>Удалить</button>}
+                </div>
+              ) : (
+                <div>
+                  <div className="grid3">
+                    <div className="field"><label>Этаж</label>
+                      <input value={editU.floor} onChange={(e) => setEditU({ ...editU, floor: e.target.value })} /></div>
+                    <div className="field"><label>Площадь м²</label>
+                      <input inputMode="numeric" value={editU.area} onChange={(e) => setEditU({ ...editU, area: e.target.value })} /></div>
+                    <div className="field"><label>Ставка ₽/м²</label>
+                      <input inputMode="numeric" value={editU.rate} onChange={(e) => setEditU({ ...editU, rate: e.target.value })} /></div>
+                  </div>
+                  <div className="field"><label>Тип</label>
+                    <select value={editU.unit_type} onChange={(e) => setEditU({ ...editU, unit_type: e.target.value })}>
+                      {UNIT_TYPES.map((t) => <option key={t}>{t}</option>)}
+                      {!UNIT_TYPES.includes(editU.unit_type) && <option>{editU.unit_type}</option>}
+                    </select></div>
+                  <div className="note">Изменение площади действует на будущие распределения — прошлые начисления сохраняют свою формулу.</div>
+                  <div className="btnrow">
+                    <button className="btn sm" onClick={() => saveUnit(u)}>Сохранить</button>
+                    <button className="btn sec sm" onClick={() => setEditU(null)}>Отмена</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="card">
               <div className="lbl">Публикация занятого помещения</div>
               <p className="sub" style={{ margin: '0 0 8px' }}>Интересующиеся увидят помещение заранее и начнут следить — простой после выезда стремится к нулю.</p>
               <button className="btn sec sm" onClick={() => setPhase(u, 'vacating')}>Опубликовать · статус «Освобождается»</button>
@@ -189,6 +249,36 @@ function ObjectView({ properties }) {
             {u.phase !== 'published'
               ? <button className="btn sm" onClick={() => setPhase(u, 'published')}>Опубликовать</button>
               : <button className="btn sec sm" onClick={() => setPhase(u, 'vacant')}>Снять с публикации</button>}
+            <div className="card">
+              <div className="lbl">Параметры помещения</div>
+              {!editU ? (
+                <div className="btnrow">
+                  <button className="btn sec sm" onClick={() => setEditU({ floor: u.floor, area: u.area, rate: u.rate || '', unit_type: u.unit_type })}>Изменить</button>
+                  {!l && <button className="btn sec sm" style={{ color: 'var(--red)' }} onClick={() => deleteUnit(u)}>Удалить</button>}
+                </div>
+              ) : (
+                <div>
+                  <div className="grid3">
+                    <div className="field"><label>Этаж</label>
+                      <input value={editU.floor} onChange={(e) => setEditU({ ...editU, floor: e.target.value })} /></div>
+                    <div className="field"><label>Площадь м²</label>
+                      <input inputMode="numeric" value={editU.area} onChange={(e) => setEditU({ ...editU, area: e.target.value })} /></div>
+                    <div className="field"><label>Ставка ₽/м²</label>
+                      <input inputMode="numeric" value={editU.rate} onChange={(e) => setEditU({ ...editU, rate: e.target.value })} /></div>
+                  </div>
+                  <div className="field"><label>Тип</label>
+                    <select value={editU.unit_type} onChange={(e) => setEditU({ ...editU, unit_type: e.target.value })}>
+                      {UNIT_TYPES.map((t) => <option key={t}>{t}</option>)}
+                      {!UNIT_TYPES.includes(editU.unit_type) && <option>{editU.unit_type}</option>}
+                    </select></div>
+                  <div className="note">Изменение площади действует на будущие распределения — прошлые начисления сохраняют свою формулу.</div>
+                  <div className="btnrow">
+                    <button className="btn sm" onClick={() => saveUnit(u)}>Сохранить</button>
+                    <button className="btn sec sm" onClick={() => setEditU(null)}>Отмена</button>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="card">
               <div className="lbl">Заселить арендатора</div>
               <div className="field"><label>Компания или ФИО</label>
@@ -237,7 +327,32 @@ function ObjectView({ properties }) {
         {properties.map((p) => (
           <span key={p.id} className={'chip' + (propId === p.id ? ' on' : '')} onClick={() => setPropId(p.id)}>{p.name}</span>
         ))}
+        <span className="chip" onClick={() => {
+          const p = properties.find((x) => x.id === propId);
+          setObjF({ name: p?.name || '', address: p?.address || '', floors: p?.floors_count || '', floorArea: p?.floor_area || '' });
+          setObjEdit(!objEdit);
+        }}>⚙</span>
       </div>
+      {objEdit && objF && (
+        <div className="card">
+          <div className="lbl">Параметры объекта</div>
+          <div className="field"><label>Название</label>
+            <input value={objF.name} onChange={(e) => setObjF({ ...objF, name: e.target.value })} /></div>
+          <div className="field"><label>Адрес</label>
+            <input value={objF.address} onChange={(e) => setObjF({ ...objF, address: e.target.value })} /></div>
+          <div className="grid2">
+            <div className="field"><label>Этажей</label>
+              <input inputMode="numeric" value={objF.floors} onChange={(e) => setObjF({ ...objF, floors: e.target.value })} /></div>
+            <div className="field"><label>Площадь этажа, м²</label>
+              <input inputMode="numeric" value={objF.floorArea} onChange={(e) => setObjF({ ...objF, floorArea: e.target.value })} /></div>
+          </div>
+          <div className="btnrow">
+            <button className="btn sm" onClick={saveObject}>Сохранить</button>
+            <button className="btn sec sm" onClick={() => setObjEdit(false)}>Отмена</button>
+          </div>
+        </div>
+      )}
+      {msg && !sel && <div className="note">{msg}</div>}
       <div className="chips">
         <span className={'chip' + (view === 'chess' ? ' on' : '')} onClick={() => setView('chess')}>Шахматка</span>
         <span className={'chip' + (view === 'list' ? ' on' : '')} onClick={() => setView('list')}>Список</span>
