@@ -133,7 +133,7 @@ dl.kpis{margin:0}
 /* building */
 .bld{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .stage{position:relative;overflow:hidden;padding:8px 8px 14px;background:linear-gradient(to bottom,var(--surface),var(--surface-2))}
-.scene{position:relative;width:100%;height:340px;perspective:2400px;touch-action:pan-y;cursor:grab;-webkit-user-select:none;user-select:none}
+.scene{position:relative;width:100%;height:340px;perspective:2400px;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
 .scene:active{cursor:grabbing}
 .tilt,.spin,.bbox,.f3,.wr,.par{position:absolute;transform-style:preserve-3d}
 .tilt{left:50%;top:45%;width:0;height:0}
@@ -402,6 +402,28 @@ table.tbl{border-collapse:collapse;width:100%;min-width:540px;font-size:13.5px;f
 .sync{display:block;font-size:11.5px;color:var(--facade-muted)}
 .when .out{margin-top:2px}
 .tbl.rc{min-width:0}.rc td,.rc th{text-align:center;padding:6px 3px}.rc td:first-child{text-align:left;white-space:normal;min-width:104px;font-weight:600}.rc-c{width:38px;height:34px;border-radius:9px;border:0;font-weight:700;font-size:15px}.rc-c.ok{background:var(--ok-soft);color:var(--ok)}.rc-c.no{background:var(--debt-soft);color:var(--debt)}.rc-c.part{background:var(--idle-soft);color:var(--idle)}.rc-h{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:4px 5px;font-size:11px;font-weight:600;color:var(--muted);line-height:1.25}
+
+.scene{--facade:#8D9198;--facade-2:#9B9FA6;--facade-line:#797D84;--roof:#ADB1B7;--facade-ink:#FFFFFF;--facade-muted:#EEF0F2}
+.who-top{display:flex;align-items:center;justify-content:flex-end;gap:9px}
+.bell{position:relative;width:32px;height:32px;border-radius:10px;border:1px solid var(--facade-2);background:none;color:var(--facade-ink);display:grid;place-items:center}
+.bell i{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--debt-g2);color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:18px;text-align:center;padding:0 4px}
+.lockbar{display:flex;align-items:center;justify-content:center;gap:10px;background:var(--idle-soft);color:var(--idle);font-size:13px;font-weight:600;padding-block:7px}
+.lockbar button{border:1px solid var(--idle);background:transparent;color:var(--idle);border-radius:9px;padding:3px 10px;font-size:12.5px;font-weight:600}
+#pwWrap{z-index:60;align-items:center;padding:16px}
+.pw{background:var(--surface);color:var(--ink);width:100%;max-width:380px;border-radius:20px;padding-block:20px}
+.pw h3{margin:0 0 4px;font-size:18px;font-weight:700;text-wrap:balance}
+.hrow{display:grid;grid-template-columns:62px minmax(0,1fr) minmax(0,1fr) 40px;gap:6px;align-items:center;padding:5px 0;border-top:1px solid var(--line)}
+.hrow input{width:100%;min-width:0;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:8px;font-size:15px;font-variant-numeric:tabular-nums}
+.hm{font-size:12.5px;font-weight:600;line-height:1.15}
+.hm small{display:block;font-weight:500;color:var(--idle);font-size:11px}
+.hrow.hhead{border-top:0;font-size:11.5px;font-weight:600;color:var(--muted);margin-top:10px}
+.note{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.note input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--accent)}
+.note label{flex:1;min-width:0}
+.note label b{display:block;font-weight:600;overflow-wrap:anywhere}
+.note label span{display:block;font-size:12.5px;color:var(--muted)}
+.note.done label b{text-decoration:line-through;color:var(--muted)}
+.x.sm{width:30px;height:30px;font-size:16px}
 </style>
 <script src="/config.js"></script>
 </head>
@@ -420,18 +442,23 @@ table.tbl{border-collapse:collapse;width:100%;min-width:540px;font-size:13.5px;f
     <button class="nav-b" data-act="nav" data-id="otchet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>Отчёт</button>
   </div>
 </nav>
+<div class="lockbar gut" id="lockbar" hidden></div>
 <div class="wrap gut">
   <main id="view"></main>
 </div>
 <div class="sheet-wrap" id="sheetWrap" hidden><div class="sheet gut" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle"></div></div>
+<div class="sheet-wrap" id="pwWrap" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 (function(){
 'use strict';
 var CFG=window.BH_CFG||{url:'',key:''};
+var DEMO_AUTH=/*__AUTH__*/null;
+var DEMO=!CFG.url&&!!DEMO_AUTH; /* демо в панели Claude: без сервера, данные не сохраняются */
 var M_SH=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
+var M_GEN=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
 var M_FULL=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-/* месяц — индекс от августа 2025 (0) */
+/* месяц — индекс от августа 2025 (0); январь 2025 = −7 */
 function mY(i){return 2025+Math.floor((7+i)/12)}
 function mM(i){return ((7+i)%12+12)%12}
 function mName(i){return M_FULL[mM(i)]+' '+mY(i)}
@@ -439,11 +466,9 @@ function mLow(i){return M_FULL[mM(i)].toLowerCase()}
 function mShort(i){return M_SH[mM(i)]}
 function mKey(i){return mY(i)+'-'+('0'+(mM(i)+1)).slice(-2)}
 function mDays(i){return new Date(mY(i),mM(i)+1,0).getDate()}
-var NOW=new Date(), ARCH=10, LED0=11, CUR=Math.max(LED0,(NOW.getFullYear()-2025)*12+NOW.getMonth()-7);
-/* архив из таблиц аренды, тыс. ₽: август 2025 — июнь 2026 */
-var PLAN=[432,432,502,812,1420,1420,1420,1420,1420,1406,1406];
-var FACT=[217,432,448,657,1309,1149,1149,1149,1149,1135,991];
-var DEBT=[0,0,0,0,270,540,810,1080,1350,1620,2034];
+function idxOf(ds){var p=String(ds).split('-');return (parseInt(p[0],10)-2025)*12+(parseInt(p[1],10)-1)-7}
+function dLong(ds){var p=String(ds).split('-');return parseInt(p[2],10)+' '+M_GEN[parseInt(p[1],10)-1]+' '+p[0]}
+var NOW=new Date(), LED0=11, MINM=-7, CUR=Math.max(0,(NOW.getFullYear()-2025)*12+NOW.getMonth()-7);
 var FL=['4','3','2','1','-1'];
 var HX=1.5,HY=27.5,HW=235,HH=124, SX0=1.5,SY0=1.5,SX1=236.5,SY1=151.5;
 var T=[], ZL=[];
@@ -456,19 +481,22 @@ var CATS=[
  {k:'util',n:'Связь и коммунальные',h:'интернет, доля за пустующие'},
  {k:'other',n:'Прочее',h:''}
 ];
-var S={view:'zdanie',floor:null,sel:null,edit:false,night:false,vsel:null,esel:null,user:null,token:null,ready:false,loadErr:false,
- tf:'all',tm:CUR,em:CUR,etab:'exp',ecat:'all',rp:6,seq:100,calc:null,form:null,sheetT:null,utils:[],expenses:[],gen:{}};
+var S={view:'zdanie',floor:null,sel:null,edit:false,night:false,vsel:null,esel:null,user:null,phone:null,token:null,ready:false,loadErr:false,unlock:0,
+ tf:'all',tm:CUR,em:CUR,rw:CUR,etab:'exp',ecat:'all',rp:6,seq:100,calc:null,form:null,sheetT:null,utils:[],expenses:[],notes:[],gen:{}};
 function rectPts(x,y,w,h){return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]}
-/* стартовые данные: арендаторы, площади, ставки и долги на июль 2026 — из таблиц аренды */
+/* стартовые данные восстановлены по таблицам аренды (август 2025 — июль 2026): помесячные суммы сходятся с итогами таблиц.
+   Всё правится в «Истории» арендатора. */
 function seedData(){
-  var d={v:1,seq:100,gen:{},utils:[],expenses:[],ZL:[],T:[
-   {id:'b1',n:'Crispy',kind:'Ресторан',a:270,rent:432000,prev:0,since:0,led:{11:{due:432000,paid:432000}}},
-   {id:'b2',n:'АН «Кудс»',kind:'Офис',a:180,rent:180000,prev:0,since:4,led:{11:{due:180000,paid:309000}}},
-   {id:'b3',n:'Клиника Бубновского',kind:'Медицина',a:300,rent:310000,prev:0,since:3,led:{11:{due:310000,paid:310000}}},
-   {id:'b4',n:'WayBuilding',kind:'Офис',a:70,rent:70000,prev:0,since:2,led:{11:{due:70000,paid:70000}}},
-   {id:'b5',n:'Школа Иняз',kind:'Образование',a:70,rent:0,prev:0,since:-1,led:{11:{due:0,paid:0}}},
-   {id:'b6',n:'СС «Безлимит»',kind:'Спорт',a:80,rent:144000,prev:144000,since:4,led:{11:{due:144000,paid:0}}},
-   {id:'b7',n:'Baham',kind:'Посуда, текстиль, декор',a:300,rent:270000,prev:1890000,since:4,led:{11:{due:270000,paid:0}}}
+  function L(start,arr){var o={},i; for(i=0;i<arr.length;i++) o[start+i]={due:arr[i][0],paid:arr[i][1]}; return o}
+  function rep(n,d,p){var a=[];while(n--)a.push([d,p]);return a}
+  var d={v:2,seq:100,gen:{},utils:[],expenses:[],ZL:[],T:[
+   {id:'b1',n:'Crispy',kind:'Ресторан',a:270,rent:432000,prev:0,start:0,led:L(0,[[217000,217000]].concat(rep(11,432000,432000)))},
+   {id:'b2',n:'АН «Кудс»',kind:'Офис',a:180,rent:180000,prev:0,start:4,led:L(4,rep(7,180000,180000).concat([[180000,309000]]))},
+   {id:'b3',n:'Клиника Бубновского',kind:'Медицина',a:300,rent:310000,prev:0,start:3,led:L(3,[[155000,155000]].concat(rep(8,310000,310000)))},
+   {id:'b4',n:'WayBuilding',kind:'Офис',a:70,rent:70000,prev:0,start:2,led:L(2,[[16000,16000]].concat(rep(9,70000,70000)))},
+   {id:'b5',n:'Школа Иняз',kind:'Образование',a:70,rent:0,prev:0,start:4,led:{}},
+   {id:'b6',n:'СС «Безлимит»',kind:'Спорт',a:80,rent:144000,prev:0,start:4,led:L(4,[[158400,316800]].concat(rep(4,158400,158400),[[144000,144000],[144000,0],[144000,0]]))},
+   {id:'b7',n:'Baham',kind:'Посуда, текстиль, декор',a:300,rent:270000,prev:0,start:4,led:L(4,rep(8,270000,0))}
   ]};
   var init={'4':[['b2',180],['b4',70]],'3':[['b3',300]],'2':[['b5',70],[null,130],['b6',80]],'1':[['b1',270]],'-1':[['b7',300]]}, n=0, i;
   FL.forEach(function(f){var sum=0,cx=HX; init[f].forEach(function(r){sum+=r[1]});
@@ -481,16 +509,20 @@ function seedData(){
   d.expenses.push({id:'x2',m:9,d:'2026-05-15',cat:'other',what:'Прочие расходы месяца',sum:40000});
   return d;
 }
-function snapshot(){return {v:1,T:T,ZL:ZL,utils:S.utils,expenses:S.expenses,gen:S.gen,seq:S.seq}}
-function applyData(d){T=d.T||[];ZL=d.ZL||[];S.utils=d.utils||[];S.expenses=d.expenses||[];S.gen=d.gen||{};S.seq=d.seq||100}
-/* 1-го числа: начисления аренды и повторяющиеся расходы появляются сами */
+function snapshot(){return {v:2,T:T,ZL:ZL,utils:S.utils,expenses:S.expenses,notes:S.notes,gen:S.gen,seq:S.seq}}
+function applyData(d){
+  T=d.T||[];ZL=d.ZL||[];S.utils=d.utils||[];S.expenses=d.expenses||[];S.notes=d.notes||[];S.gen=d.gen||{};S.seq=d.seq||100;
+  T.forEach(function(t){ if(!t.led) t.led={}; if(t.start==null) t.start=LED0; if(t.prev==null) t.prev=0; });
+}
+/* начисления: с месяца начала договора по текущий (или по месяц выезда); повторяющиеся расходы — 1-го числа */
 function ensureMonths(){
-  for(var i=LED0+1;i<=CUR;i++){
-    T.forEach(function(t){ if(!t.led) t.led={}; if(!t.led[i]&&(t.end==null||i<=t.end)&&(t.start==null||i>=t.start)) t.led[i]={due:t.rent,paid:0}; });
-    if(!S.gen[i]){
-      S.expenses.filter(function(e){return e.m===i-1&&e.rec}).forEach(function(e){S.expenses.push({id:'e'+(++S.seq),m:i,d:mKey(i)+'-01',cat:e.cat,what:e.what,sum:e.sum,rec:true})});
-      S.gen[i]=1;
-    }
+  T.forEach(function(t){
+    var e=t.end==null?CUR:Math.min(CUR,t.end), i;
+    for(i=t.start;i<=e;i++) if(!t.led[i]) t.led[i]={due:t.rent,paid:0};
+  });
+  for(var i=LED0+1;i<=CUR;i++) if(!S.gen[i]){
+    S.expenses.filter(function(e){return e.m===i-1&&e.rec}).forEach(function(e){S.expenses.push({id:'e'+(++S.seq),m:i,d:mKey(i)+'-01',cat:e.cat,what:e.what,sum:e.sum,rec:true})});
+    S.gen[i]=1;
   }
 }
 
@@ -511,7 +543,9 @@ function ledDebt(t,upto){var s=0,k;for(k in t.led){if(upto==null||+k<=upto)s+=Ma
 function rentDebt(t){return t.prev+ledDebt(t)}
 function utilDue(t){var s=0;S.utils.forEach(function(u){u.rows.forEach(function(r){if(r.t===t.id&&!r.paid)s+=r.sum})});return s}
 function debt(t){return rentDebt(t)+utilDue(t)}
-function monthsDue(t){var n=t.rent?Math.ceil(t.prev/t.rent):0,k;for(k in t.led)if(t.led[k].due>t.led[k].paid)n++;return n}
+function monthsDue(t){var n=0,k;for(k in t.led)if(t.led[k].due>t.led[k].paid)n++;return n}
+function minT(){var m=0;T.forEach(function(t){if(t.start<m)m=t.start});return m}
+function minAll(){var m=minT();S.expenses.forEach(function(e){if(e.m<m)m=e.m});return m}
 function tfl(t){var z=ZL.filter(function(x){return x.t===t.id})[0];return z?z.f:null}
 function plural(n,a,b,c){var m=n%100,k=n%10;if(m>10&&m<20)return c;if(k===1)return a;if(k>1&&k<5)return b;return c}
 function dShort(d){var p=d.split('-');return parseInt(p[2],10)+' '+['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'][parseInt(p[1],10)-1]}
@@ -539,22 +573,24 @@ function live(i){
   T.forEach(function(t){var c=rec(t,i); if(c){r.plan+=c.due;r.got+=c.paid} r.dRent+=rentDebt(t); r.dUtil+=utilDue(t); if(act(t)) r.leased+=t.a});
   r.vac=vacArea(); r.total=(r.leased+r.vac)||1; r.pct=r.plan?Math.min(100,Math.round(r.got/r.plan*100)):0; return r;
 }
-function planM(i){return i<0?0:i<=ARCH?PLAN[i]*1000:live(i).plan}
-function factM(i){return i<0?0:i<=ARCH?FACT[i]*1000:live(i).got}
+function planM(i){var s=0;T.forEach(function(t){var c=rec(t,i);if(c)s+=c.due});return s}
+function factM(i){var s=0;T.forEach(function(t){var c=rec(t,i);if(c)s+=c.paid});return s}
 function debtM(i){
-  if(i<0) return 0; if(i<=ARCH) return DEBT[i]*1000;
   var s=0; T.forEach(function(t){s+=t.prev+ledDebt(t,i)});
   S.utils.forEach(function(u){if(u.m<=i)u.rows.forEach(function(x){if(!x.paid)s+=x.sum})}); return s;
 }
 function expM(i){var s=0;S.expenses.forEach(function(e){if(e.m===i)s+=e.sum});return s}
 var CHEV='<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-function mStep(act,m,lo,hi){return '<div class="mstep"><button class="arr" data-act="'+act+'" data-id="-1" aria-label="Предыдущий месяц"'+(m<=lo?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="'+act+'" data-id="1" aria-label="Следующий месяц"'+(m>=hi?' disabled':'')+'>›</button></div>'}
+var TOUCH=!!(window.matchMedia&&window.matchMedia('(hover: none)').matches);
+function mStep(a,m,lo,hi){return '<div class="mstep"><button class="arr" data-act="'+a+'" data-id="-1" aria-label="Предыдущий месяц"'+(m<=lo?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="'+a+'" data-id="1" aria-label="Следующий месяц"'+(m>=hi?' disabled':'')+'>›</button></div>'}
+function unlocked(){return Date.now()<S.unlock}
 
 /* ================= ЗДАНИЕ ================= */
 var W3=238,D3=153,ZOFF=-72;
 var LV=[{f:'-1',z:-26,h:26},{f:'1',z:0,h:46},{f:'2',z:46,h:34},{f:'3',z:80,h:34},{f:'4',z:114,h:34}];
-var B={rz:-36,k:1,raf:0,dive:false,drag:null,skip:0};
+var B={rz:-36,k:1,tx:58,raf:0,dive:false,drag:null,skip:0,tapF:null,lp:null,touchT:0};
+function capDef(){return TOUCH?'Коснитесь этажа · второе касание — войти':'Поверните здание · нажмите на этаж'}
 function lvIdx(f){for(var i=0;i<LV.length;i++)if(LV[i].f===f)return i;return -1}
 function floorState(f){
   var o={a:0,vac:0,debt:0,names:[]};
@@ -619,7 +655,7 @@ function fitB(){
   var sc=$('scene'); if(!sc||B.dive) return;
   var k=Math.max(.7,Math.min(sc.clientWidth/372,1.75)); B.k=k;
   sc.style.height=Math.round(372*k)+'px';
-  $('tilt').style.transform='scale3d('+k+','+k+','+k+') rotateX(58deg)';
+  $('tilt').style.transform='scale3d('+k+','+k+','+k+') rotateX('+B.tx.toFixed(1)+'deg)';
   $('spin').style.transform='rotateZ('+B.rz+'deg)';
 }
 function sway(ts){
@@ -635,8 +671,8 @@ function liftB(f){
   LV.forEach(function(l,i){var el=$('f3_'+l.f); if(el) el.style.transform='translateZ('+(l.z+ZOFF+up+(fi>=0&&i>fi?13:0))+'px)'});
   $('par').style.transform='translateZ('+(148+ZOFF+up+(fi>=0?13:0))+'px)';
   var c=$('capB'); if(!c) return;
-  if(fi<0){c.textContent='Поверните здание · нажмите на этаж';return}
-  var o=floorState(f); c.textContent=flName(f)+' · '+(o.names.join(', ')||'свободно')+' · '+fmt(o.a+o.vac)+' м²';
+  if(fi<0){c.textContent=capDef();return}
+  var o=floorState(f); c.textContent=flName(f)+' · '+(o.names.join(', ')||'свободно')+' · '+fmt(o.a+o.vac)+' м²'+(TOUCH?' · ещё раз — войти':'');
 }
 function planMini(f){
   var s='<svg class="plan" viewBox="0 0 238 153" preserveAspectRatio="none" aria-hidden="true">'+planBase(f);
@@ -663,7 +699,7 @@ function dive(f,done){
 function renderFacade(){
   var l=live(), ds=T.filter(function(t){return debt(t)>0}).sort(function(a,b){return debt(b)-debt(a)});
   var h='<div class="head"><h1 class="h1">Здание</h1></div>';
-  h+='<div class="bld"><section class="card stage'+(S.night?' night':'')+'" id="stage"><button class="dn" data-act="night" aria-pressed="'+!!S.night+'" aria-label="Ночной вид"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(S.night?'<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>':'<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>')+'</svg>'+(S.night?'День':'Ночь')+'</button>'+b3d()+'<p class="capline cap-b" id="capB">Поверните здание · нажмите на этаж</p><div class="legend" style="justify-content:center"><span><i class="g"></i>оплачено</span><span><i class="d"></i>долг</span><span><i class="v"></i>свободно</span></div></section>';
+  h+='<div class="bld"><section class="card stage'+(S.night?' night':'')+'" id="stage"><button class="dn" data-act="night" aria-pressed="'+!!S.night+'" aria-label="Ночной вид"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(S.night?'<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>':'<path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/>')+'</svg>'+(S.night?'День':'Ночь')+'</button>'+b3d()+'<p class="capline cap-b" id="capB">'+capDef()+'</p><div class="legend" style="justify-content:center"><span><i class="g"></i>оплачено</span><span><i class="d"></i>долг</span><span><i class="v"></i>свободно</span></div></section>';
   h+='<div class="stack"><dl class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="kpi"><dt>Сдано</dt><dd>'+fmt(l.leased)+' м²<small>'+Math.round(l.leased/l.total*100)+'% из '+fmt(l.total)+' м²</small></dd></div><div class="kpi"><dt>Свободно</dt><dd>'+fmt(l.vac)+' м²</dd></div></dl>';
   h+='<button class="kpi kpi-b" data-act="debtors"><span class="dt">Вам должны</span><span class="dd'+(ds.length?' neg':'')+'">'+rub(l.dRent+l.dUtil)+'</span><small>'+(ds.slice(0,3).map(function(t){return esc(t.n)}).join(', ')||'долгов нет')+'</small>'+CHEV+'</button>';
   h+='<section class="card"><div class="fl-list">';
@@ -775,11 +811,24 @@ function syncZ(z){
 }
 document.addEventListener('pointerdown',function(ev){
   if(!ev.target.closest) return;
+  if(ev.pointerType&&ev.pointerType!=='mouse'){B.touchT=Date.now(); if(B.tapF&&!ev.target.closest('#scene')){B.tapF=null;liftB(null)}}
   if(ev.target.closest('.dn')) return;
-  if(ev.target.closest('#scene')){ if(!B.dive) B.drag={x:ev.clientX,rz:B.rz,moved:false}; return; }
+  if(ev.target.closest('#scene')){
+    if(B.dive) return;
+    var fe=ev.target.closest('.f3');
+    B.drag={x:ev.clientX,y:ev.clientY,rz:B.rz,tx:B.tx,moved:false,pt:ev.pointerType||'mouse',f:fe?fe.getAttribute('data-id'):null};
+    clearTimeout(B.lp);
+    if(B.drag.pt!=='mouse'&&B.drag.f) B.lp=setTimeout(function(){
+      var d=B.drag; if(!d||d.moved||!d.f) return;
+      B.drag=null; B.skip=Date.now(); B.tapF=null; try{if(navigator.vibrate) navigator.vibrate(12)}catch(e){}
+      enterFloor(d.f);
+    },520);
+    return;
+  }
   if(!S.edit||!$('plan')) return;
   var el=ev.target.closest('[data-zv],[data-ze],[data-zd]'); if(!el) return;
   var z=zById(el.getAttribute('data-id')); if(!z) return;
+  if(!unlocked()){ev.preventDefault();askPass(function(){});return}
   var p=svgPt(ev), mode=el.hasAttribute('data-zv')?'v':el.hasAttribute('data-ze')?'e':'move', idx=parseInt(el.getAttribute('data-zv')||el.getAttribute('data-ze')||'0',10);
   if(mode==='v'){S.vsel=idx;S.esel=null} else if(mode==='e'){S.esel=idx;S.vsel=null} else if(S.sel!==z.id){S.vsel=null;S.esel=null}
   zdrag={z:z,mode:mode,idx:idx,sx:p.x,sy:p.y,op:z.pts.map(function(q){return q.slice()}),moved:false};
@@ -787,8 +836,14 @@ document.addEventListener('pointerdown',function(ev){
 });
 document.addEventListener('pointermove',function(ev){
   if(B.drag){
-    var ddx=ev.clientX-B.drag.x; if(Math.abs(ddx)>5) B.drag.moved=true;
-    if(B.drag.moved){B.rz=B.drag.rz+ddx*0.5; if(!B.raf&&$('spin')) $('spin').style.transform='rotateZ('+B.rz+'deg)';}
+    var ddx=ev.clientX-B.drag.x, ddy=ev.clientY-B.drag.y;
+    if(Math.abs(ddx)>6||Math.abs(ddy)>6){B.drag.moved=true;clearTimeout(B.lp)}
+    if(B.drag.moved){
+      B.rz=B.drag.rz-ddx*0.45;
+      B.tx=Math.max(30,Math.min(76,B.drag.tx-ddy*0.22));
+      if(!B.dive&&$('tilt')) $('tilt').style.transform='scale3d('+B.k+','+B.k+','+B.k+') rotateX('+B.tx.toFixed(1)+'deg)';
+      if(!B.raf&&$('spin')) $('spin').style.transform='rotateZ('+B.rz.toFixed(1)+'deg)';
+    }
     return;
   }
   if(!zdrag||!$('plan')) return;
@@ -801,14 +856,24 @@ document.addEventListener('pointermove',function(ev){
   d.moved=true; syncZ(z);
 });
 function dragEnd(){
-  if(B.drag){ if(B.drag.moved) B.skip=Date.now(); B.drag=null; return; }
+  if(B.drag){
+    var d0=B.drag; B.drag=null; clearTimeout(B.lp);
+    if(d0.moved){B.skip=Date.now();return}
+    if(d0.pt!=='mouse'){           /* палец: первое касание выделяет этаж, второе по тому же — вход */
+      B.skip=Date.now(); B.touchT=Date.now();
+      if(!d0.f){B.tapF=null;liftB(null)}
+      else if(B.tapF===d0.f){B.tapF=null;enterFloor(d0.f)}
+      else {B.tapF=d0.f;liftB(d0.f)}
+    }
+    return;
+  }
   if(!zdrag) return;
   var d=zdrag; zdrag=null; S.sel=d.z.id;
   if(d.moved&&d.mode!=='move'&&!d.z.t) d.z.a=null;
   render();
 }
 document.addEventListener('pointerup',dragEnd); document.addEventListener('pointercancel',dragEnd);
-document.addEventListener('mouseover',function(ev){var el=ev.target.closest&&ev.target.closest('.f3'); if(el) liftB(el.getAttribute('data-id')); else if(ev.target.closest&&!ev.target.closest('#scene')) liftB(null);});
+document.addEventListener('mouseover',function(ev){if(Date.now()-B.touchT<900) return; var el=ev.target.closest&&ev.target.closest('.f3'); if(el) liftB(el.getAttribute('data-id')); else if(ev.target.closest&&!ev.target.closest('#scene')) liftB(null);});
 document.addEventListener('focusin',function(ev){var el=ev.target.closest&&ev.target.closest('.f3'); if(el) liftB(el.getAttribute('data-id'));});
 window.addEventListener('resize',fitB);
 
@@ -816,7 +881,7 @@ window.addEventListener('resize',fitB);
 function renderTenants(){
   var m=S.tm, l=live(m), vis=T.filter(function(t){return act(t)||debt(t)>0||rec(t,m)});
   var deb=vis.filter(function(t){return debt(t)>0}), paid=vis.filter(function(t){var c=rec(t,m);return c&&c.due>0&&c.paid>=c.due});
-  var h='<div class="head"><h1 class="h1">Арендаторы</h1>'+mStep('tm',m,LED0,CUR)+'</div><div class="stack">';
+  var h='<div class="head"><h1 class="h1">Арендаторы</h1>'+mStep('tm',m,minT(),CUR)+'</div><div class="stack">';
   h+='<section class="card"><div class="card-h"><h2>Аренда за '+mLow(m)+'</h2><span class="side">собрано '+l.pct+'%</span></div><div class="prog" role="img" aria-label="Собрано '+l.pct+' процентов"><i style="width:'+l.pct+'%"></i></div><p class="hint">'+rub(l.got)+' из '+rub(l.plan)+(l.dRent+l.dUtil?' · общий долг '+rub(l.dRent+l.dUtil):'')+'</p></section>';
   h+='<div class="chips" role="group" aria-label="Фильтр"><button class="chip" data-act="tf" data-id="all" aria-pressed="'+(S.tf==='all')+'">Все<small>'+vis.length+'</small></button><button class="chip" data-act="tf" data-id="debt" aria-pressed="'+(S.tf==='debt')+'">Должники<small>'+deb.length+'</small></button><button class="chip" data-act="tf" data-id="paid" aria-pressed="'+(S.tf==='paid')+'">Оплатили<small>'+paid.length+'</small></button><button class="chip" data-act="recon">Сверка</button><button class="chip" data-act="t-new">+ Арендатор</button></div>';
   var list=(S.tf==='debt'?deb:S.tf==='paid'?paid:vis).slice().sort(function(a,b){return debt(b)-debt(a)});
@@ -825,7 +890,7 @@ function renderTenants(){
   list.forEach(function(t){
     var c=rec(t,m), d=debt(t), f=tfl(t), a;
     if(!c) a='<span class="pill mut">—</span>';
-    else if(!c.due) a='<span class="pill mut">льготно</span>';
+    else if(!c.due) a='<span class="pill mut">'+(t.rent?'не начислено':'льготно')+'</span>';
     else if(c.paid<=0) a='<button class="btn pri sm" data-act="pay" data-id="'+t.id+'">Получил '+fmt(c.due)+'</button>';
     else if(c.paid<c.due) a='<span class="pill idle">'+fmt(c.paid)+' из '+fmt(c.due)+'</span>';
     else a='<span class="pill ok">✓ '+fmt(c.paid)+'</span>';
@@ -835,11 +900,11 @@ function renderTenants(){
   $('view').innerHTML=h;
 }
 function reconSheet(){
-  var ms=[], i; for(i=Math.max(LED0,CUR-5);i<=CUR;i++) ms.push(i);
-  var h=shHead('Сверка оплат','Клетка — оплачено или нет')+'<div class="tbl-w"><table class="tbl rc"><thead><tr><th></th>';
+  var ms=[], i, lo=minT(); for(i=Math.max(lo,S.rw-5);i<=S.rw;i++) ms.push(i);
+  var h=shHead('Сверка оплат','Клетка — оплачено или нет')+mStep('rc-w',S.rw,Math.min(CUR,lo+5),CUR)+'<div class="tbl-w" style="margin-top:8px"><table class="tbl rc"><thead><tr><th></th>';
   ms.forEach(function(m){h+='<th><button class="rc-h" data-act="rc-all" data-id="'+m+'" aria-label="'+mName(m)+': все оплатили">'+mShort(m)+'<br>все ✓</button></th>'});
   h+='</tr></thead><tbody>';
-  T.filter(function(t){return t.rent>0||ledDebt(t)>0}).forEach(function(t){
+  T.filter(function(t){return ms.some(function(m){var c=rec(t,m);return c&&c.due>0})}).forEach(function(t){
     h+='<tr><td>'+esc(t.n)+'</td>';
     ms.forEach(function(m){var c=rec(t,m), st=c&&c.due?(c.paid>=c.due?'ok':c.paid>0?'part':'no'):'';
       h+='<td>'+(st?'<button class="rc-c '+st+'" data-act="rc" data-id="'+t.id+'|'+m+'" aria-label="'+esc(t.n+', '+mName(m)+': '+(st==='ok'?'оплачено':st==='part'?'частично':'не оплачено'))+'">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</button>':'')+'</td>'});
@@ -848,11 +913,9 @@ function reconSheet(){
   openSheet(h+'</tbody></table></div><div class="btn-row"><button class="btn pri" data-act="close">Готово</button></div>');
 }
 function strip(t){
-  var h='<div class="strip" role="img" aria-label="Оплата аренды по месяцам">', n0=t.rent?Math.ceil(t.prev/t.rent):0, i, st, c;
+  var h='<div class="strip" role="img" aria-label="Оплата аренды по месяцам">', i, st, c;
   for(i=CUR-11;i<=CUR;i++){
-    if(i<0) st='';
-    else if(i<=ARCH) st=(t.since==null||t.since<0||i<t.since)?'':(i>ARCH-n0?'due':'paid');
-    else { c=rec(t,i); st=!c||!c.due?'':(c.paid>=c.due?'paid':'due'); }
+    c=rec(t,i); st=!c||!c.due?'':(c.paid>=c.due?'paid':'due');
     h+='<div class="m '+st+'"><i>'+(st==='paid'?'✓':st==='due'?'×':'·')+'</i><span>'+mShort(i)+'</span></div>';
   }
   return h+'</div>';
@@ -863,25 +926,50 @@ function tenantSheet(id){
   h+=shHead(esc(t.n),esc(t.kind||'')+(t.kind?' · ':'')+(f?flName(f)+' · ':'')+t.a+' м²'+(act(t)?'':' · выехал'));
   if(d>0){
     h+='<div class="bal debt"><div class="lbl">Долг</div><div class="big">'+rub(d)+'</div>';
-    if(old>0) h+='<div class="kv"><span>за прошлые месяцы</span><b>'+rub(old)+'</b></div>';
+    if(old>0) h+='<div class="kv"><span>за другие месяцы</span><b>'+rub(old)+'</b></div>';
     if(rd>0) h+='<div class="kv"><span>аренда за '+mLow(m)+'</span><b>'+rub(rd)+'</b></div>';
     if(ud>0) h+='<div class="kv"><span>коммуналка</span><b>'+rub(ud)+'</b></div>';
-    h+='</div>';
+    h+='</div><div class="btn-row" id="wipeRow"><button class="btn danger sm" data-act="debt-wipe" data-id="'+t.id+'">Списать долг</button></div>';
   } else h+='<div class="bal"><div class="lbl">Баланс</div><div class="big">Долгов нет</div></div>';
   if(c&&c.due>0){
     h+='<div class="sec"><div class="lbl">Оплата за '+mLow(m)+'</div><div class="inline" style="margin-top:8px"><div class="field"><label for="payAmt">Получено, ₽</label><input id="payAmt" inputmode="numeric" autocomplete="off" value="'+(c.paid||'')+'" placeholder="'+c.due+'"></div><button class="btn pri" data-act="pay-save" data-id="'+t.id+'">Записать</button></div>';
     if(rd>0) h+='<div class="btn-row"><button class="btn" data-act="pay-full" data-id="'+t.id+'">Получил всю сумму · '+fmt(c.due)+'</button></div>';
     h+='</div>';
   }
-  if(old>0) h+='<div class="sec"><div class="lbl">Старый долг</div><div class="inline" style="margin-top:8px"><div class="field"><label for="debtPay">Получили в счёт долга, ₽</label><input id="debtPay" inputmode="numeric" autocomplete="off"></div><button class="btn" data-act="debt-pay" data-id="'+t.id+'">Записать</button></div><p class="err" id="debtErr" hidden></p></div>';
-  h+='<div class="sec"><div class="lbl">Условия</div><div class="kv"><span>Аренда в месяц</span><b>'+(t.rent?rub(t.rent):'льготно')+'</b></div>';
+  if(old>0) h+='<div class="sec"><div class="lbl">В счёт долга</div><div class="inline" style="margin-top:8px"><div class="field"><label for="debtPay">Получили, ₽</label><input id="debtPay" inputmode="numeric" autocomplete="off"></div><button class="btn" data-act="debt-pay" data-id="'+t.id+'">Записать</button></div><p class="err" id="debtErr" hidden></p></div>';
+  h+='<div class="sec"><div class="lbl">Договор</div><div class="kv"><span>Аренда в месяц</span><b>'+(t.rent?rub(t.rent):'льготно')+'</b></div>';
   if(t.rent&&t.a) h+='<div class="kv"><span>Ставка</span><b>'+fmt(t.rent/t.a)+' ₽ за м²</b></div>';
-  h+='<div class="kv"><span>Помещение</span><b>'+(f?flName(f)+' · ':'')+t.a+' м²</b></div>';
-  if(t.since!=null&&t.since>=0) h+='<div class="kv"><span>Начисляется с</span><b>'+mName(t.since).toLowerCase()+'</b></div>';
+  h+='<div class="kv"><span>Начало</span><b>'+(t.from?dLong(t.from):mName(t.start).toLowerCase())+'</b></div>';
+  h+='<div class="kv"><span>Окончание</span><b'+(t.to?'':' class="muted"')+'>'+(t.to?dLong(t.to):'не указано')+'</b></div>';
+  if(t.rent) h+='<div class="kv"><span>Оплата до</span><b>'+(t.pday||5)+'-го числа</b></div>';
   h+='</div>';
   if(t.rent) h+='<div class="sec"><div class="lbl">12 месяцев</div>'+strip(t)+'</div>';
+  h+='<div class="btn-row"><button class="btn pri" data-act="hist" data-id="'+t.id+'">История и каникулы</button></div>';
   h+='<div class="btn-row"><button class="btn" data-act="show-floor" data-id="'+t.id+'">На плане</button><button class="btn" data-act="t-edit" data-id="'+t.id+'">Изменить</button></div>';
   openSheet(h);
+}
+/* история по месяцам: начислено и получено правятся вручную; 0 в «Начислено» — каникулы */
+function histRow(t,i){
+  var c=rec(t,i)||{due:0,paid:0}, st=c.due>0?(c.paid>=c.due?'ok':c.paid>0?'part':'no'):'';
+  return '<div class="hrow" id="hr_'+i+'"><span class="hm">'+mShort(i)+' '+String(mY(i)).slice(2)+(c.due===0&&t.rent>0?'<small>не начислено</small>':'')+'</span>'+
+    '<input inputmode="numeric" autocomplete="off" aria-label="Начислено, '+mName(i)+'" id="hd_'+i+'" data-h="due" data-t="'+t.id+'" data-i="'+i+'" value="'+c.due+'">'+
+    '<input inputmode="numeric" autocomplete="off" aria-label="Получено, '+mName(i)+'" id="hp_'+i+'" data-h="paid" data-t="'+t.id+'" data-i="'+i+'" value="'+c.paid+'">'+
+    (st?'<button class="rc-c '+st+'" data-act="h-ok" data-id="'+t.id+'|'+i+'" aria-label="'+mName(i)+': оплачено полностью">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</button>':'<span></span>')+'</div>';
+}
+function histUpd(t,i){
+  var r=$('hr_'+i); if(!r) return;
+  var c=rec(t,i)||{due:0,paid:0}, st=c.due>0?(c.paid>=c.due?'ok':c.paid>0?'part':'no'):'', d=$('hd_'+i), p=$('hp_'+i), tmp=document.createElement('div');
+  r.firstChild.innerHTML=mShort(i)+' '+String(mY(i)).slice(2)+(c.due===0&&t.rent>0?'<small>не начислено</small>':'');
+  if(d&&document.activeElement!==d) d.value=c.due; if(p&&document.activeElement!==p) p.value=c.paid;
+  tmp.innerHTML=st?'<button class="rc-c '+st+'" data-act="h-ok" data-id="'+t.id+'|'+i+'" aria-label="'+mName(i)+': оплачено полностью">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</button>':'<span></span>';
+  r.replaceChild(tmp.firstChild,r.lastChild);
+}
+function histSheet(id){
+  var t=tById(id), e=t.end==null?CUR:Math.min(CUR,t.end), i, h=shHead('История · '+esc(t.n),'0 в «Начислено» — каникулы. Неполный месяц — впишите свою сумму.');
+  h+='<div class="btn-row" style="margin-top:6px"><button class="btn sm" data-act="h-all" data-id="'+id+'">Всё оплачено</button><span id="hClr" style="display:contents"><button class="btn sm danger" data-act="h-clear" data-id="'+id+'">Очистить историю</button></span></div>';
+  h+='<div class="hrow hhead"><span>Месяц</span><span>Начислено</span><span>Получено</span><span></span></div>';
+  for(i=e;i>=t.start;i--) h+=histRow(t,i);
+  openSheet(h+'<div class="btn-row"><button class="btn pri" data-act="open-t" data-id="'+id+'">Готово</button></div>');
 }
 function tenantForm(id){
   var t=id?tById(id):null; S.form={tid:id||null};
@@ -889,20 +977,28 @@ function tenantForm(id){
   h+='<div class="field"><label for="tfName">Название</label><input id="tfName" autocomplete="off" maxlength="60" value="'+(t?esc(t.n):'')+'"'+(t?'':' data-autofocus')+'></div>';
   h+='<div class="field"><label for="tfKind">Чем занимается</label><input id="tfKind" autocomplete="off" maxlength="60" value="'+(t?esc(t.kind||''):'')+'" placeholder="офис, магазин, кафе"></div>';
   h+='<div class="two"><div class="field"><label for="tfRent">Аренда в месяц, ₽</label><input id="tfRent" inputmode="numeric" autocomplete="off" value="'+(t?t.rent:'')+'" placeholder="0 — льготно"></div><div class="field"><label for="tfArea">Площадь, м²</label><input id="tfArea" inputmode="numeric" autocomplete="off" value="'+(t?t.a:'')+'"></div></div>';
+  h+='<div class="two"><div class="field"><label for="tfFrom">Начало договора'+(t&&!t.from?' · сейчас '+mShort(t.start)+' '+mY(t.start):'')+'</label><input id="tfFrom" type="date" min="2015-01-01" value="'+(t&&t.from?t.from:'')+'"></div><div class="field"><label for="tfTo">Окончание договора</label><input id="tfTo" type="date" value="'+(t&&t.to?t.to:'')+'"></div></div>';
+  h+='<div class="two"><div class="field"><label for="tfDay">Оплата до, число</label><input id="tfDay" inputmode="numeric" autocomplete="off" value="'+(t&&t.pday?t.pday:5)+'"></div><div class="field"><label for="tfPrev">Старый долг, ₽</label><input id="tfPrev" inputmode="numeric" autocomplete="off" value="'+(t?t.prev:'0')+'"></div></div>';
   h+='<p class="err" id="tfErr" hidden></p><div class="btn-row"><button class="btn pri" data-act="t-save">'+(t?'Сохранить':'Добавить')+'</button></div>';
   if(t&&act(t)) h+='<div class="btn-row" id="tfOut"><button class="btn danger" data-act="t-out">Арендатор выехал</button></div>';
   openSheet(h);
 }
 function saveTenant(){
-  var n=$('tfName').value.trim(), kind=$('tfKind').value.trim(), rent=Math.max(0,Math.round(num($('tfRent').value))), a=Math.max(0,Math.round(num($('tfArea').value))), er=$('tfErr'), t;
+  var n=$('tfName').value.trim(), kind=$('tfKind').value.trim(), rent=Math.max(0,Math.round(num($('tfRent').value))), a=Math.max(0,Math.round(num($('tfArea').value)));
+  var prev=Math.max(0,Math.round(num($('tfPrev').value))), from=$('tfFrom').value, to=$('tfTo').value, pday=Math.max(1,Math.min(28,Math.round(num($('tfDay').value))||5)), er=$('tfErr'), t, ns;
   if(!n){er.textContent='Впишите название';er.hidden=false;$('tfName').focus();return}
+  if(from&&idxOf(from)>CUR){er.textContent='Начало договора — в будущем. Проверьте дату';er.hidden=false;$('tfFrom').focus();return}
   if(S.form.tid){
-    t=tById(S.form.tid); t.n=n; t.kind=kind; t.a=a;
-    if(t.rent!==rent){ t.rent=rent; var c=rec(t,CUR); if(c&&act(t)) c.due=rent; }
-    closeSheet(); render(); toast('Сохранено');
+    t=tById(S.form.tid); t.n=n; t.kind=kind; t.a=a; t.prev=prev; t.pday=pday; t.to=to||null;
+    if(t.rent!==rent){ t.rent=rent; var c=rec(t,CUR); if(c&&act(t)&&c.paid===0) c.due=rent; }
+    if(from){ ns=idxOf(from); t.from=from;
+      if(ns!==t.start){ Object.keys(t.led).forEach(function(k){if(+k<ns&&t.led[k].paid===0) delete t.led[k]}); t.start=ns; }
+    }
+    ensureMonths(); closeSheet(); render(); tenantSheet(t.id); toast('Сохранено');
   } else {
-    t={id:'t'+(++S.seq),n:n,kind:kind,a:a,rent:rent,prev:0,since:CUR,start:CUR,led:{}}; t.led[CUR]={due:rent,paid:0}; T.push(t);
-    closeSheet(); S.view='arendatory'; S.tm=CUR; S.tf='all'; render(); toast('Добавлен. Закрепите за ним блок на плане');
+    ns=from?idxOf(from):CUR;
+    t={id:'t'+(++S.seq),n:n,kind:kind,a:a,rent:rent,prev:prev,pday:pday,start:ns,from:from||null,to:to||null,led:{}}; T.push(t);
+    ensureMonths(); closeSheet(); S.view='arendatory'; S.tm=CUR; S.tf='all'; render(); toast('Добавлен. Закрепите за ним блок на плане');
   }
 }
 function payOld(t,amt){
@@ -912,11 +1008,42 @@ function payOld(t,amt){
   return amt-left;
 }
 
+/* ================= НАПОМИНАНИЯ ================= */
+function todayIso(){var n=new Date();return n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2)+'-'+('0'+n.getDate()).slice(-2)}
+function notifOn(){try{return localStorage.getItem('bh_notif')!=='0'}catch(e){return true}}
+function notices(){
+  var dd=new Date().getDate(), iso=todayIso(), o={over:[],soon:[],notes:[]};
+  T.forEach(function(t){
+    var pd=t.pday||5, c=rec(t,CUR), old=t.prev+ledDebt(t,CUR-1), left, k;
+    if(old>0) o.over.push({t:t,sum:old,txt:'долг за прошлые месяцы'});
+    if(c&&c.due>c.paid){ left=c.due-c.paid;
+      if(dd>pd){k=dd-pd; o.over.push({t:t,sum:left,txt:mLow(CUR)+': просрочка '+k+' '+plural(k,'день','дня','дней')});}
+      else if(pd-dd<=3){k=pd-dd; o.soon.push({t:t,sum:left,txt:k?'срок оплаты через '+k+' '+plural(k,'день','дня','дней'):'срок оплаты сегодня'});}
+    }
+  });
+  S.notes.forEach(function(n){if(!n.done&&n.date&&n.date<=iso)o.notes.push(n)});
+  o.n=o.over.length+o.soon.length+o.notes.length; return o;
+}
+function notifSheet(){
+  var o=notices(), on=notifOn(), h=shHead('Напоминания','');
+  var row=function(x){return '<button class="fl-row" data-act="open-t" data-id="'+x.t.id+'"><span class="who"><b>'+esc(x.t.n)+'</b><span>'+x.txt+'</span></span><span class="amt">'+rub(x.sum)+'</span>'+CHEV+'</button>'};
+  if(o.over.length){h+='<div class="sec"><div class="lbl" style="color:var(--debt)">Просрочено</div><div class="fl-list">'; o.over.forEach(function(x){h+=row(x)}); h+='</div></div>';}
+  if(o.soon.length){h+='<div class="sec"><div class="lbl">Скоро срок оплаты</div><div class="fl-list">'; o.soon.forEach(function(x){h+=row(x)}); h+='</div></div>';}
+  if(!o.over.length&&!o.soon.length) h+='<p class="hint">Просрочек и близких платежей нет</p>';
+  h+='<div class="sec"><div class="lbl">Заметки</div>';
+  var ns=S.notes.slice().sort(function(a,b){return (a.done-b.done)||((a.date||'9')<(b.date||'9')?-1:1)}), iso=todayIso();
+  if(!ns.length) h+='<p class="hint">Заметок пока нет</p>';
+  ns.forEach(function(n){h+='<div class="note'+(n.done?' done':'')+'"><input type="checkbox" id="nt_'+n.id+'" data-note="'+n.id+'"'+(n.done?' checked':'')+' aria-label="Выполнено"><label for="nt_'+n.id+'"><b>'+esc(n.text)+'</b>'+(n.date?'<span'+(!n.done&&n.date<=iso?' style="color:var(--debt)"':'')+'>напомнить '+dLong(n.date)+'</span>':'')+'</label><button class="x sm" data-act="note-del" data-id="'+n.id+'" aria-label="Удалить заметку">×</button></div>'});
+  h+='<div class="field"><label for="ntText">Новая заметка</label><input id="ntText" autocomplete="off" maxlength="140" placeholder="например, продлить договор с Crispy"></div><div class="inline" style="margin-top:8px"><div class="field"><label for="ntDate">Напомнить</label><input id="ntDate" type="date" min="'+iso+'"></div><button class="btn pri" data-act="note-add">Добавить</button></div></div>';
+  h+='<label class="check" style="margin-top:14px;border-top:1px solid var(--line)"><input type="checkbox" id="ntOn"'+(on?' checked':'')+'><span>Показывать напоминания на этом устройстве</span></label>';
+  openSheet(h);
+}
+
 /* ================= РАСХОДЫ ================= */
 function renderExpenses(){
   var m=S.em, list=S.expenses.filter(function(e){return e.m===m}), all=0, byCat={};
   list.forEach(function(e){all+=e.sum;byCat[e.cat]=(byCat[e.cat]||0)+e.sum});
-  var h='<div class="head"><div><h1 class="h1">Расходы</h1></div><div class="mstep"><button class="arr" data-act="em" data-id="-1" aria-label="Предыдущий месяц"'+(m===0?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="em" data-id="1" aria-label="Следующий месяц"'+(m===CUR?' disabled':'')+'>›</button></div></div><div class="stack">';
+  var h='<div class="head"><div><h1 class="h1">Расходы</h1></div><div class="mstep"><button class="arr" data-act="em" data-id="-1" aria-label="Предыдущий месяц"'+(m<=MINM?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="em" data-id="1" aria-label="Следующий месяц"'+(m===CUR?' disabled':'')+'>›</button></div></div><div class="stack">';
   h+='<div class="seg" role="tablist" aria-label="Вид"><button role="tab" data-act="etab" data-id="exp" aria-selected="'+(S.etab==='exp')+'">Расходы · '+fmt(all)+'</button><button role="tab" data-act="etab" data-id="util" aria-selected="'+(S.etab==='util')+'">Коммуналка</button></div>';
   if(S.etab==='exp'){
     h+='<button class="btn pri wide" data-act="exp-new">Записать расход</button>';
@@ -1041,31 +1168,31 @@ function calcIssue(){
 function capRent(i){var p=planM(i),f=factM(i);return mName(i)+': получено '+fmt(f)+' из '+fmt(p)+' ₽ · '+(p?Math.round(f/p*100):0)+'%'}
 function capDebt(i){return mName(i)+': долг '+rub(debtM(i))}
 function renderReport(){
-  var n=S.rp, from=Math.max(0,CUR-n+1), w0=CUR-11, i, plan=0, fact=0, exp=0, l=live();
+  var lo=minAll(), n=S.rp||(CUR-lo+1), from=Math.max(lo,CUR-n+1), w0=CUR-11, i, plan=0, fact=0, exp=0, l=live();
   for(i=from;i<=CUR;i++){plan+=planM(i);fact+=factM(i);exp+=expM(i)}
   var res=fact-exp, pct=plan?Math.round(fact/plan*100):0, dEnd=debtM(CUR);
-  var per=n===1?mName(CUR):(mShort(from)+' '+mY(from)+' — '+mShort(CUR)+' '+mY(CUR));
+  var per=from===CUR?mName(CUR):(mShort(from)+' '+mY(from)+' — '+mShort(CUR)+' '+mY(CUR));
   var h='<div class="head"><div><h1 class="h1">Отчёт</h1><p>'+per+'</p></div><div class="chips" role="group" aria-label="Период">';
-  [[1,'Месяц'],[3,'3 месяца'],[6,'Полгода'],[12,'12 месяцев']].forEach(function(p){h+='<button class="chip" data-act="rp" data-id="'+p[0]+'" aria-pressed="'+(n===p[0])+'">'+p[1]+'</button>'});
+  [[1,'Месяц'],[3,'3 месяца'],[6,'Полгода'],[12,'Год'],[0,'Всё время']].forEach(function(p){h+='<button class="chip" data-act="rp" data-id="'+p[0]+'" aria-pressed="'+(S.rp===p[0])+'">'+p[1]+'</button>'});
   h+='</div></div><div class="stack">';
   h+='<dl class="kpis"><div class="kpi"><dt>Начислено аренды</dt><dd>'+rub(plan)+'</dd></div><div class="kpi"><dt>Получено</dt><dd>'+rub(fact)+'<small>собираемость '+pct+'%</small></dd></div><div class="kpi"><dt>Расходы</dt><dd>'+rub(exp)+'</dd></div><div class="kpi"><dt>Результат</dt><dd class="'+(res<0?'neg':'pos')+'">'+rub(res)+'</dd></div><div class="kpi"><dt>Долг сейчас</dt><dd class="'+(dEnd?'neg':'')+'">'+rub(dEnd)+'</dd></div><div class="kpi"><dt>Занято</dt><dd>'+fmt(l.leased)+' м²<small>свободно '+l.vac+' м²</small></dd></div></dl>';
   h+='<div class="cols">';
   var mx=1; for(i=w0;i<=CUR;i++) mx=Math.max(mx,planM(i));
   h+='<section class="card"><div class="card-h"><h2>Аренда по месяцам</h2></div><p class="capline" id="capRent">'+capRent(CUR)+'</p><div class="bars">';
   for(i=w0;i<=CUR;i++){var p=planM(i), f=Math.min(factM(i),p);
-    h+=i<0?'<span class="bar-c"></span>':'<button class="bar-c'+(i<from?' off':'')+'" data-cap="'+esc(capRent(i))+'" data-cap-for="capRent" aria-label="'+esc(capRent(i))+'"><span class="bar-t" style="height:'+Math.round(p/mx*100)+'%"><i style="height:'+(p?Math.round(f/p*100):0)+'%"></i></span></button>';}
-  h+='</div><div class="bar-x" aria-hidden="true">'; for(i=w0;i<=CUR;i++) h+='<span>'+(i<0?'':mShort(i))+'</span>'; h+='</div><div class="keys"><span><i></i>получено</span><span><i class="t"></i>начислено</span></div></section>';
+    h+='<button class="bar-c'+(i<from?' off':'')+'" data-cap="'+esc(capRent(i))+'" data-cap-for="capRent" aria-label="'+esc(capRent(i))+'"><span class="bar-t" style="height:'+Math.round(p/mx*100)+'%"><i style="height:'+(p?Math.round(f/p*100):0)+'%"></i></span></button>';}
+  h+='</div><div class="bar-x" aria-hidden="true">'; for(i=w0;i<=CUR;i++) h+='<span>'+mShort(i)+'</span>'; h+='</div><div class="keys"><span><i></i>получено</span><span><i class="t"></i>начислено</span></div></section>';
   var W=300,H=104,x0=8,x1=292,yb=80,mxD=1,pts=[]; for(i=w0;i<=CUR;i++) mxD=Math.max(mxD,debtM(i));
   for(i=0;i<12;i++) pts.push([x0+(x1-x0)*i/11, yb-debtM(w0+i)/mxD*62]);
   var line=pts.map(function(p,k){return (k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)}).join(' ');
   h+='<section class="card"><div class="card-h"><h2>Долг арендаторов</h2></div><p class="capline" id="capDebt">'+capDebt(CUR)+'</p><svg class="trend" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Долг по месяцам">';
   h+='<line class="gx" x1="'+x0+'" y1="'+yb+'" x2="'+x1+'" y2="'+yb+'"/><line class="gx" x1="'+x0+'" y1="18" x2="'+x1+'" y2="18" stroke-dasharray="2 3"/><path class="ar" d="'+line+' L'+x1+' '+yb+' L'+x0+' '+yb+' Z"/><path class="ln" d="'+line+'"/><circle class="dot" cx="'+pts[11][0]+'" cy="'+pts[11][1].toFixed(1)+'" r="4.2"/>';
-  [0,4,8,11].forEach(function(k){if(w0+k>=0)h+='<text x="'+pts[k][0].toFixed(1)+'" y="'+(yb+13)+'" text-anchor="'+(k===0?'start':k===11?'end':'middle')+'">'+mShort(w0+k)+'</text>'});
-  for(i=0;i<12;i++) if(w0+i>=0) h+='<rect class="hit" tabindex="0" x="'+(pts[i][0]-12.9).toFixed(1)+'" y="6" width="25.8" height="'+(yb-6)+'" data-cap="'+esc(capDebt(w0+i))+'" data-cap-for="capDebt" aria-label="'+esc(capDebt(w0+i))+'"/>';
+  [0,4,8,11].forEach(function(k){h+='<text x="'+pts[k][0].toFixed(1)+'" y="'+(yb+13)+'" text-anchor="'+(k===0?'start':k===11?'end':'middle')+'">'+mShort(w0+k)+'</text>'});
+  for(i=0;i<12;i++) h+='<rect class="hit" tabindex="0" x="'+(pts[i][0]-12.9).toFixed(1)+'" y="6" width="25.8" height="'+(yb-6)+'" data-cap="'+esc(capDebt(w0+i))+'" data-cap-for="capDebt" aria-label="'+esc(capDebt(w0+i))+'"/>';
   h+='</svg><div class="fl-list" style="margin-top:6px">';
   var ds=T.filter(function(t){return debt(t)>0}).sort(function(a,b){return debt(b)-debt(a)});
   if(!ds.length) h+='<p class="hint">Должников нет</p>';
-  ds.forEach(function(t){h+='<button class="fl-row" data-act="open-t" data-id="'+t.id+'"><span class="who"><b>'+esc(t.n)+'</b><span>'+(monthsDue(t)?monthsDue(t)+' '+plural(monthsDue(t),'месяц','месяца','месяцев')+' без оплаты':'коммуналка')+'</span></span><span class="amt" style="color:var(--debt)">'+rub(debt(t))+'</span>'+CHEV+'</button>'});
+  ds.forEach(function(t){h+='<button class="fl-row" data-act="open-t" data-id="'+t.id+'"><span class="who"><b>'+esc(t.n)+'</b><span>'+(monthsDue(t)?monthsDue(t)+' '+plural(monthsDue(t),'месяц','месяца','месяцев')+' без оплаты':'долг')+'</span></span><span class="amt" style="color:var(--debt)">'+rub(debt(t))+'</span>'+CHEV+'</button>'});
   h+='</div></section>';
   var byCat={}, mc=1; S.expenses.forEach(function(e){if(e.m>=from&&e.m<=CUR)byCat[e.cat]=(byCat[e.cat]||0)+e.sum});
   var cl=CATS.filter(function(c){return byCat[c.k]>0}).sort(function(a,b){return byCat[b.k]-byCat[a.k]}); cl.forEach(function(c){mc=Math.max(mc,byCat[c.k])});
@@ -1083,13 +1210,22 @@ function renderReport(){
   h+='<div class="legend"><span><i style="background:var(--glass-2)"></i>сдано</span><span><i style="background:var(--debt-g2)"></i>долг</span><span><i class="v" style="background:var(--idle-soft)"></i>свободно</span></div></section>';
   h+='<section class="card span2"><div class="card-h"><h2>По месяцам</h2></div><div class="tbl-w"><table class="tbl"><thead><tr><th>Месяц</th><th>Начислено</th><th>Получено</th><th>%</th><th>Расходы</th><th>Результат</th><th>Долг на конец</th></tr></thead><tbody>';
   for(i=CUR;i>=from;i--){var a=planM(i),b=factM(i),e=expM(i); h+='<tr><td>'+mName(i)+'</td><td>'+fmt(a)+'</td><td>'+fmt(b)+'</td><td>'+(a?Math.round(b/a*100):0)+'</td><td>'+fmt(e)+'</td><td>'+fmt(b-e)+'</td><td>'+fmt(debtM(i))+'</td></tr>';}
-  h+='</tbody>'+(n>1?'<tfoot><tr><td>Итого</td><td>'+fmt(plan)+'</td><td>'+fmt(fact)+'</td><td>'+pct+'</td><td>'+fmt(exp)+'</td><td>'+fmt(res)+'</td><td>'+fmt(dEnd)+'</td></tr></tfoot>':'')+'</table></div></section>';
+  h+='</tbody>'+(from<CUR?'<tfoot><tr><td>Итого</td><td>'+fmt(plan)+'</td><td>'+fmt(fact)+'</td><td>'+pct+'</td><td>'+fmt(exp)+'</td><td>'+fmt(res)+'</td><td>'+fmt(dEnd)+'</td></tr></tfoot>':'')+'</table></div></section>';
   h+='</div></div>';
   $('view').innerHTML=h;
 }
 
-/* ================= вход и сохранение ================= */
+/* ================= сервер: вход, сохранение, пароль на изменения ================= */
+function sha(str){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(str)).then(function(buf){return Array.prototype.map.call(new Uint8Array(buf),function(b){return ('0'+b.toString(16)).slice(-2)}).join('')})}
+var MEM={rev:0,data:null};
+function demoRpc(fn,a){
+  if(fn==='bh_login') return sha(a.p_phone+':'+a.p_pass).then(function(hx){return DEMO_AUTH.indexOf(hx)>=0?{ok:true,token:'demo'}:{ok:false,err:'bad'}});
+  if(fn==='bh_load') return Promise.resolve({ok:true,rev:MEM.rev,data:MEM.data});
+  if(fn==='bh_save'){MEM.data=JSON.parse(JSON.stringify(a.p_data));MEM.rev++;return Promise.resolve({ok:true,rev:MEM.rev})}
+  return Promise.resolve(null);
+}
 function rpc(fn,args){
+  if(DEMO) return demoRpc(fn,args);
   if(!CFG.url||!CFG.key) return Promise.reject(new Error('cfg'));
   return fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)}).then(function(r){if(!r.ok) throw new Error('http '+r.status); return r.json()});
 }
@@ -1113,40 +1249,71 @@ function loadState(){
     if(!r.ok){logout();return}
     if(r.data){applyData(r.data);SY.rev=r.rev;SY.last=JSON.stringify(snapshot())}
     else {applyData(seedData());SY.rev=0;SY.last=''}
-    ensureMonths(); S.ready=true; render();
+    ensureMonths(); var first=!S.ready; S.ready=true; render();
+    if(first&&notifOn()){var k=notices().n; if(k) toast(k+' '+plural(k,'напоминание','напоминания','напоминаний')+' — колокольчик сверху');}
   }).catch(function(){S.ready=false;S.loadErr=true;render()});
 }
 function logout(){
-  var tk=S.token; S.token=null;S.user=null;S.ready=false; clearTimeout(SY.timer);
-  try{localStorage.removeItem('bh_tok');localStorage.removeItem('bh_user')}catch(e){}
+  var tk=S.token; S.token=null;S.user=null;S.phone=null;S.ready=false;S.unlock=0; clearTimeout(SY.timer);
+  try{localStorage.removeItem('bh_tok');localStorage.removeItem('bh_user');localStorage.removeItem('bh_ph')}catch(e){}
   if(tk) rpc('bh_logout',{p_token:tk}).catch(function(){});
-  closeSheet(); render(); window.scrollTo(0,0);
+  $('pwWrap').hidden=true; closeSheet(); render(); window.scrollTo(0,0);
 }
 function phoneDigits(v){var t=String(v), d=t.replace(/\D/g,''); if(/^\s*\+7/.test(t)) d=d.slice(1); else if(d.length!==10&&(d[0]==='7'||d[0]==='8')) d=d.slice(1); return d.slice(0,10)}
 function fmtPhone(v){var d=phoneDigits(v); return '+7 '+d.slice(0,3)+(d.length>3?' '+d.slice(3,6):'')+(d.length>6?' '+d.slice(6,8):'')+(d.length>8?' '+d.slice(8,10):'')}
 function renderLogin(){
-  $('view').innerHTML='<section class="card login"><div class="emb big" role="img" aria-label="Эмблема здания"></div><h1 class="h1">Вход</h1><form id="loginForm" novalidate><div class="field"><label for="lgPhone">Телефон</label><input id="lgPhone" type="tel" inputmode="numeric" autocomplete="tel" value="+7 " placeholder="+7 900 000 00 00" maxlength="16"></div><div class="field"><label for="lgPass">Пароль</label><input id="lgPass" type="password" inputmode="numeric" autocomplete="current-password"></div><p class="err" id="lgErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="lgBtn">Войти</button></div></form></section>';
+  $('view').innerHTML='<section class="card login"><div class="emb big" role="img" aria-label="Эмблема здания"></div><h1 class="h1">Вход</h1><form id="loginForm" novalidate><div class="field"><label for="lgPhone">Телефон</label><input id="lgPhone" type="tel" inputmode="numeric" autocomplete="tel" value="+7 " placeholder="+7 900 000 00 00" maxlength="16"></div><div class="field"><label for="lgPass">Пароль</label><input id="lgPass" type="password" inputmode="numeric" autocomplete="current-password"></div><p class="err" id="lgErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="lgBtn">Войти</button></div></form>'+(DEMO?'<p class="hint" style="text-align:center">Демо: данные не сохраняются</p>':'')+'</section>';
+}
+/* пароль на изменения: после ввода правки открыты 10 минут */
+var pwCb=null;
+function askPass(cb){
+  if(!S.phone){toast('Войдите заново, чтобы вносить изменения');logout();return}
+  pwCb=cb; $('pwWrap').innerHTML='<form class="pw gut" id="pwForm" novalidate role="dialog" aria-modal="true" aria-labelledby="pwT"><h3 id="pwT">Введите пароль для внесения изменений</h3><div class="field"><label for="pwPass">Пароль</label><input id="pwPass" type="password" inputmode="numeric" autocomplete="current-password"></div><p class="err" id="pwErr" hidden></p><div class="btn-row"><button class="btn" type="button" data-act="pw-x">Отмена</button><button class="btn pri" type="submit" id="pwBtn">Подтвердить</button></div></form>';
+  $('pwWrap').hidden=false; $('pwPass').focus();
+}
+var lockT=null;
+function lockBar(){
+  var e=$('lockbar'); clearTimeout(lockT);
+  if(!S.token||!unlocked()){e.hidden=true;return}
+  var d=new Date(S.unlock); e.innerHTML='<span>Изменения открыты до '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+'</span><button data-act="lock">Закрыть</button>'; e.hidden=false;
+  lockT=setTimeout(lockBar,Math.max(500,S.unlock-Date.now()+200));
 }
 document.addEventListener('submit',function(ev){
+  if(ev.target.id==='pwForm'){
+    ev.preventDefault(); var pw=$('pwPass').value.trim(), er=$('pwErr'), bt=$('pwBtn');
+    if(!pw){er.textContent='Введите пароль';er.hidden=false;return}
+    bt.disabled=true; er.hidden=true;
+    rpc('bh_login',{p_phone:S.phone,p_pass:pw}).then(function(r){
+      if(!r.ok){er.textContent=r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Пароль не подходит';er.hidden=false;bt.disabled=false;$('pwPass').select();return}
+      var old=S.token; S.token=r.token; try{localStorage.setItem('bh_tok',S.token)}catch(e){}
+      if(old&&old!==r.token) setTimeout(function(){rpc('bh_logout',{p_token:old}).catch(function(){})},30000);
+      S.unlock=Date.now()+10*60000; $('pwWrap').hidden=true; $('pwWrap').innerHTML=''; lockBar();
+      var cb=pwCb; pwCb=null; if(cb) cb();
+    }).catch(function(){er.textContent='Нет связи с сервером';er.hidden=false;bt.disabled=false});
+    return;
+  }
   if(ev.target.id!=='loginForm') return; ev.preventDefault();
-  var d=phoneDigits($('lgPhone').value), pw=$('lgPass').value.trim(), er=$('lgErr'), bt=$('lgBtn');
-  var fail=function(m){er.textContent=m;er.hidden=false;bt.disabled=false};
+  var d=phoneDigits($('lgPhone').value), pw2=$('lgPass').value.trim(), er2=$('lgErr'), bt2=$('lgBtn');
+  var fail=function(m){er2.textContent=m;er2.hidden=false;bt2.disabled=false};
   if(d.length<10){fail('Введите номер полностью');$('lgPhone').focus();return}
-  if(!pw){fail('Введите пароль');$('lgPass').focus();return}
-  bt.disabled=true; er.hidden=true;
-  rpc('bh_login',{p_phone:d,p_pass:pw}).then(function(r){
+  if(!pw2){fail('Введите пароль');$('lgPass').focus();return}
+  bt2.disabled=true; er2.hidden=true;
+  rpc('bh_login',{p_phone:d,p_pass:pw2}).then(function(r){
     if(!r.ok){fail(r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Номер или пароль не подходят');return}
-    S.token=r.token; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
-    try{localStorage.setItem('bh_tok',S.token);localStorage.setItem('bh_user',S.user)}catch(e){}
+    S.token=r.token; S.phone=d; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
+    try{localStorage.setItem('bh_tok',S.token);localStorage.setItem('bh_user',S.user);localStorage.setItem('bh_ph',d)}catch(e){}
     render(); loadState(); window.scrollTo(0,0);
   }).catch(function(e){fail(e&&e.message==='cfg'?'Сервер не настроен':'Нет связи с сервером. Проверьте интернет')});
 });
 
 /* ================= каркас ================= */
+function applyTheme(){try{document.documentElement.setAttribute('data-theme',S.night?'dark':'light');localStorage.setItem('bh_night',S.night?'1':'0')}catch(e){}}
 function render(){
   var who=$('who');
-  if(!S.token){document.body.classList.add('auth'); who.innerHTML='<b>'+mName(CUR)+'</b>учёт аренды'; renderLogin(); return}
-  who.innerHTML='<b>'+mName(CUR)+'</b><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
+  if(!S.token){document.body.classList.add('auth'); who.innerHTML='<b>'+mName(CUR)+'</b>учёт аренды'; lockBar(); renderLogin(); return}
+  var nn=S.ready&&notifOn()?notices().n:0;
+  who.innerHTML='<span class="who-top"><button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
+  lockBar();
   if(!S.ready){
     document.body.classList.add('auth');
     $('view').innerHTML='<section class="card login">'+(S.loadErr?'<p class="err" style="margin:0 0 4px">Нет связи с сервером</p><div class="btn-row"><button class="btn pri" data-act="retry">Повторить</button></div>':'<p class="hint" style="margin:0;text-align:center">Загрузка…</p>')+'</section>';
@@ -1155,6 +1322,7 @@ function render(){
   document.body.classList.remove('auth');
   if(S.view==='arendatory') renderTenants(); else if(S.view==='raskhody') renderExpenses(); else if(S.view==='otchet') renderReport(); else if(S.floor!==null) renderFloor(); else renderFacade();
   S.anim=false;
+  if(DEMO) $('view').insertAdjacentHTML('beforeend','<p class="hint" style="text-align:center;margin-top:16px">Демо: данные не сохраняются</p>');
   var bs=document.querySelectorAll('.nav-b'); for(var i=0;i<bs.length;i++) bs[i].setAttribute('aria-current',bs[i].getAttribute('data-id')===S.view?'page':'false');
   queueSave();
 }
@@ -1171,21 +1339,26 @@ function closeSheet(){
 }
 function shHead(title,sub){return '<div class="sh-h"><div><h3 id="shTitle">'+title+'</h3>'+(sub?'<p>'+sub+'</p>':'')+'</div><button class="x" data-act="close" aria-label="Закрыть">×</button></div>'}
 var toastT=null;
-function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(function(){t.hidden=true},2600)}
+function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(function(){t.hidden=true},2800)}
 
+/* действия, которые меняют данные, — только после пароля */
+var PROT=['pay','pay-full','pay-save','debt-pay','debt-wipe-yes','t-save','t-out-yes','edit-on','z-add','z-del-yes','z-vadd','z-vdel','exp-save','exp-del-yes','upay','calc-issue','rc','rc-all','h-ok','h-all','h-clear-yes'];
 document.addEventListener('click',function(ev){
   if(ev.target===$('sheetWrap')){closeSheet();return}
   if(Date.now()-B.skip<400&&ev.target.closest&&ev.target.closest('#scene')) return;
   var b=ev.target.closest('[data-act]'); if(!b) return;
-  var a=b.getAttribute('data-act'), id=b.getAttribute('data-id'), t, c, amt;
+  var a=b.getAttribute('data-act'), id=b.getAttribute('data-id'), t, c, amt, q;
+  if(PROT.indexOf(a)>=0&&!unlocked()){askPass(function(){if(document.contains(b)) b.click()});return}
   switch(a){
     case 'nav': go(id); break;
     case 'close': closeSheet(); break;
     case 'retry': render(); loadState(); break;
     case 'logout': logout(); break;
+    case 'pw-x': $('pwWrap').hidden=true; $('pwWrap').innerHTML=''; pwCb=null; break;
+    case 'lock': S.unlock=0; lockBar(); if(S.edit){S.edit=false;render()} break;
     case 'floor': if(S.floor===id) break; enterFloor(id); break;
     case 'facade': S.floor=null; S.sel=null; S.edit=false; S.anim=true; render(); break;
-    case 'night': S.night=!S.night; render(); break;
+    case 'night': S.night=!S.night; applyTheme(); render(); break;
     case 'zone':
       if(S.edit){if(S.sel!==id){S.vsel=null;S.esel=null} S.sel=id; render(); break;}
       S.sel=S.sel===id?null:id; render();
@@ -1199,7 +1372,7 @@ document.addEventListener('click',function(ev){
     case 'z-del-yes': ZL=ZL.filter(function(z){return z.id!==S.sel}); S.sel=null; render(); toast('Блок удалён'); break;
     case 'z-vadd': (function(){
       var z=zById(S.sel); if(!z) return; var n=z.pts.length, e=S.esel, i, bl=-1;
-      if(e==null||e>=n){ for(i=0;i<n;i++){var q=z.pts[(i+1)%n], l=Math.abs(q[0]-z.pts[i][0])+Math.abs(q[1]-z.pts[i][1]); if(l>bl){bl=l;e=i}} }
+      if(e==null||e>=n){ for(i=0;i<n;i++){var w=z.pts[(i+1)%n], l=Math.abs(w[0]-z.pts[i][0])+Math.abs(w[1]-z.pts[i][1]); if(l>bl){bl=l;e=i}} }
       var p=z.pts[e], r=z.pts[(e+1)%n]; z.pts.splice(e+1,0,[Math.round((p[0]+r[0])/5)*2.5,Math.round((p[1]+r[1])/5)*2.5]); S.vsel=e+1; S.esel=null; render();
     })(); break;
     case 'z-vdel': (function(){var z=zById(S.sel); if(!z||S.vsel==null||z.pts.length<=3) return; z.pts.splice(S.vsel,1); S.vsel=null; if(!z.t) z.a=null; render();})(); break;
@@ -1209,7 +1382,7 @@ document.addEventListener('click',function(ev){
       if(!tz){toast('Арендатор пока не размещён на плане');break}
       closeSheet(); S.view='zdanie'; S.edit=false; S.anim=true; S.floor=tz.f; S.sel=tz.id; render(); window.scrollTo(0,0); try{location.hash='zdanie'}catch(e){} break;
     case 'tf': S.tf=id; render(); break;
-    case 'tm': S.tm=Math.max(LED0,Math.min(CUR,S.tm+parseInt(id,10))); render(); break;
+    case 'tm': S.tm=Math.max(minT(),Math.min(CUR,S.tm+parseInt(id,10))); render(); break;
     case 'debtors': S.tf='debt'; S.tm=CUR; go('arendatory'); break;
     case 'pay': t=tById(id); c=rec(t,S.tm); if(c){c.paid=c.due; render(); toast(t.n+': получено '+rub(c.due));} break;
     case 'pay-full': t=tById(id); c=rec(t,S.tm); if(c){c.paid=c.due; render(); tenantSheet(id); toast('Оплата за '+mLow(S.tm)+' записана');} break;
@@ -1218,8 +1391,21 @@ document.addEventListener('click',function(ev){
       t=tById(id); amt=Math.round(num($('debtPay').value)); var er=$('debtErr');
       if(amt<=0){er.textContent='Впишите сумму, которую получили';er.hidden=false;$('debtPay').focus();break}
       var used=payOld(t,amt); render(); tenantSheet(id); toast('В счёт долга записано '+rub(used)); break;
-    case 'recon': reconSheet(); break;
-    case 'rc': (function(){var q=id.split('|'), x=rec(tById(q[0]),+q[1]); if(x){x.paid=x.paid>=x.due?0:x.due; render(); reconSheet();}})(); break;
+    case 'debt-wipe': $('wipeRow').innerHTML='<button class="btn danger sm" data-act="debt-wipe-yes" data-id="'+id+'">Точно списать весь долг?</button><button class="btn sm" data-act="debt-wipe-no" data-id="'+id+'">Отмена</button>'; break;
+    case 'debt-wipe-no': tenantSheet(id); break;
+    case 'debt-wipe-yes':
+      t=tById(id); t.prev=0;
+      Object.keys(t.led).forEach(function(k){var x=t.led[k]; if(x.due>x.paid) x.due=x.paid;});
+      S.utils.forEach(function(u){u.rows=u.rows.filter(function(x){return !(x.t===t.id&&!x.paid)})});
+      render(); tenantSheet(id); toast(t.n+': долг списан'); break;
+    case 'hist': histSheet(id); break;
+    case 'h-ok': q=id.split('|'); t=tById(q[0]); c=rec(t,+q[1]); if(c){c.paid=c.paid>=c.due?0:c.due; render(); histUpd(t,+q[1]);} break;
+    case 'h-all': t=tById(id); Object.keys(t.led).forEach(function(k){var x=t.led[k]; if(x.paid<x.due) x.paid=x.due}); render(); histSheet(id); toast('Все месяцы отмечены оплаченными'); break;
+    case 'h-clear': $('hClr').innerHTML='<button class="btn sm danger" data-act="h-clear-yes" data-id="'+id+'">Точно очистить?</button><button class="btn sm" data-act="hist" data-id="'+id+'">Отмена</button>'; break;
+    case 'h-clear-yes': t=tById(id); t.prev=0; Object.keys(t.led).forEach(function(k){t.led[k]={due:0,paid:0}}); render(); histSheet(id); toast('История очищена — впишите суммы заново'); break;
+    case 'recon': S.rw=CUR; reconSheet(); break;
+    case 'rc-w': S.rw=Math.max(Math.min(CUR,minT()+5),Math.min(CUR,S.rw+parseInt(id,10)*6)); reconSheet(); break;
+    case 'rc': q=id.split('|'); c=rec(tById(q[0]),+q[1]); if(c){c.paid=c.paid>=c.due?0:c.due; render(); reconSheet();} break;
     case 'rc-all': T.forEach(function(x){var r=rec(x,+id); if(r&&r.due) r.paid=Math.max(r.paid,r.due)}); render(); reconSheet(); break;
     case 't-new': tenantForm(null); break;
     case 't-edit': tenantForm(id); break;
@@ -1227,7 +1413,10 @@ document.addEventListener('click',function(ev){
     case 't-out': $('tfOut').innerHTML='<button class="btn danger" data-act="t-out-yes">Точно выехал?</button><button class="btn" data-act="t-out-no">Отмена</button>'; break;
     case 't-out-no': $('tfOut').innerHTML='<button class="btn danger" data-act="t-out">Арендатор выехал</button>'; break;
     case 't-out-yes': t=tById(S.form.tid); t.end=CUR; ZL.forEach(function(z){if(z.t===t.id){z.t=null;z.a=null}}); closeSheet(); render(); toast(t.n+': выехал, помещение свободно'); break;
-    case 'em': S.em=Math.max(0,Math.min(CUR,S.em+parseInt(id,10))); S.ecat='all'; render(); break;
+    case 'notif': notifSheet(); break;
+    case 'note-add': (function(){var tx=$('ntText').value.trim(); if(!tx){$('ntText').focus();return} S.notes.push({id:'n'+(++S.seq),text:tx,date:$('ntDate').value||null,done:false}); render(); notifSheet(); toast('Заметка добавлена');})(); break;
+    case 'note-del': S.notes=S.notes.filter(function(n){return n.id!==id}); render(); notifSheet(); break;
+    case 'em': S.em=Math.max(MINM,Math.min(CUR,S.em+parseInt(id,10))); S.ecat='all'; render(); break;
     case 'etab': S.etab=id; render(); break;
     case 'ecat': S.ecat=id; render(); break;
     case 'exp-new': expSheet(null); break;
@@ -1237,7 +1426,7 @@ document.addEventListener('click',function(ev){
     case 'exp-del': $('expDel').innerHTML='<button class="btn danger" data-act="exp-del-yes">Точно удалить?</button><button class="btn" data-act="exp-del-no">Оставить</button>'; break;
     case 'exp-del-no': $('expDel').innerHTML='<button class="btn danger" data-act="exp-del">Удалить запись</button>'; break;
     case 'exp-del-yes': var fid=S.form.id; S.expenses=S.expenses.filter(function(x){return x.id!==fid}); closeSheet(); render(); toast('Запись удалена'); break;
-    case 'upay': var p=id.split('|'); S.utils.forEach(function(u){if(u.id===p[0])u.rows.forEach(function(x){if(x.t===p[1])x.paid=!x.paid})}); render(); break;
+    case 'upay': var p2=id.split('|'); S.utils.forEach(function(u){if(u.id===p2[0])u.rows.forEach(function(x){if(x.t===p2[1])x.paid=!x.paid})}); render(); break;
     case 'calc': calcSheet(); break;
     case 'calc-svc': calcRead(); S.calc.svc=id; calcSheet(); break;
     case 'calc-issue': calcIssue(); break;
@@ -1251,31 +1440,44 @@ document.addEventListener('input',function(ev){
   if(S.calc&&$('sheet').contains(ev.target)){calcRead();drawCalc();}
 });
 document.addEventListener('change',function(ev){
-  if(ev.target.id==='zTenant'||ev.target.id==='zA'){
-    var z=zById(S.sel); if(!z) return;
-    if(ev.target.id==='zTenant'){ z.t=ev.target.value||null; z.a=null; render(); toast(z.t?'Блок закреплён: '+tById(z.t).n:'Блок отмечен свободным'); }
-    else { var v=Math.round(num(ev.target.value)); if(v>0){ if(z.t&&ZL.filter(function(x){return x.t===z.t}).length===1) tById(z.t).a=v; else z.a=v; } render(); }
-    return;
+  var el=ev.target, run;
+  if(el.id==='ntOn'){try{localStorage.setItem('bh_notif',el.checked?'1':'0')}catch(e){} render(); return}
+  if(el.getAttribute&&el.getAttribute('data-note')){var nid=el.getAttribute('data-note'); S.notes.forEach(function(n){if(n.id===nid)n.done=el.checked}); render(); notifSheet(); return}
+  if(el.getAttribute&&el.getAttribute('data-h')){
+    var tid=el.getAttribute('data-t'), mi=+el.getAttribute('data-i'), fld=el.getAttribute('data-h'), val=Math.max(0,Math.round(num(el.value)));
+    run=function(){var t=tById(tid), c=t.led[mi]||(t.led[mi]={due:0,paid:0}); c[fld]=val; render(); histUpd(t,mi);};
+    if(unlocked()) run(); else askPass(run); return;
   }
-  if(S.calc&&$('sheet').contains(ev.target)){calcRead();drawCalc();}
+  if(el.id==='zTenant'||el.id==='zA'){
+    var zid=S.sel, isT=el.id==='zTenant', v=el.value;
+    run=function(){
+      var z=zById(zid); if(!z) return;
+      if(isT){ z.t=v||null; z.a=null; render(); toast(z.t?'Блок закреплён: '+tById(z.t).n:'Блок отмечен свободным'); }
+      else { var k=Math.round(num(v)); if(k>0){ if(z.t&&ZL.filter(function(x){return x.t===z.t}).length===1) tById(z.t).a=k; else z.a=k; } render(); }
+    };
+    if(unlocked()) run(); else askPass(run); return;
+  }
+  if(S.calc&&$('sheet').contains(el)){calcRead();drawCalc();}
 });
 document.addEventListener('keydown',function(ev){
+  if(ev.key==='Escape'&&!$('pwWrap').hidden){$('pwWrap').hidden=true;$('pwWrap').innerHTML='';pwCb=null;return}
   if(ev.key==='Escape'&&!$('sheetWrap').hidden){closeSheet();return}
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.getAttribute&&ev.target.getAttribute('role')==='button'&&ev.target.tagName!=='BUTTON'){ev.preventDefault();ev.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}
 });
 /* вернулись в приложение — подтянуть изменения с других телефонов */
 document.addEventListener('visibilitychange',function(){
-  if(document.visibilityState!=='visible'||!S.ready||SY.busy||zdrag||!$('sheetWrap').hidden) return;
+  if(document.visibilityState!=='visible'||!S.ready||SY.busy||zdrag||!$('sheetWrap').hidden||!$('pwWrap').hidden) return;
   if(JSON.stringify(snapshot())!==SY.last) return;
-  var cur=mIdxNow(); if(cur!==CUR){location.reload();return}
+  var n=new Date(); if(Math.max(0,(n.getFullYear()-2025)*12+n.getMonth()-7)!==CUR){location.reload();return}
   rpc('bh_load',{p_token:S.token}).then(function(r){ if(r.ok&&r.data&&r.rev!==SY.rev&&JSON.stringify(snapshot())===SY.last){applyData(r.data);SY.rev=r.rev;SY.last=JSON.stringify(snapshot());ensureMonths();render();} else if(!r.ok) logout(); }).catch(function(){});
 });
-function mIdxNow(){var n=new Date();return Math.max(LED0,(n.getFullYear()-2025)*12+n.getMonth()-7)}
 var VIEWS=['zdanie','arendatory','raskhody','otchet'];
 function fromHash(){var h=(location.hash||'').replace('#',''); if(VIEWS.indexOf(h)>=0&&S.view!==h){S.view=h; if(h==='zdanie'){S.floor=null;S.sel=null;S.edit=false} render();}}
 window.addEventListener('hashchange',fromHash);
 var h0=(location.hash||'').replace('#',''); if(VIEWS.indexOf(h0)>=0) S.view=h0;
-try{S.token=localStorage.getItem('bh_tok')||null;S.user=localStorage.getItem('bh_user')||null}catch(e){}
+try{S.token=localStorage.getItem('bh_tok')||null;S.user=localStorage.getItem('bh_user')||null;S.phone=localStorage.getItem('bh_ph')||null;var nv=localStorage.getItem('bh_night');S.night=nv!=null?nv==='1':!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)}catch(e){}
+if(DEMO){S.token=null;S.user=null;S.phone=null}
+applyTheme();
 render(); if(S.token) loadState();
 })();
 </script>
