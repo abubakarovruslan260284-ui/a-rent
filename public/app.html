@@ -1217,11 +1217,30 @@ function renderReport(){
 
 /* ================= сервер: вход, сохранение, пароль на изменения ================= */
 function sha(str){return crypto.subtle.digest('SHA-256',new TextEncoder().encode(str)).then(function(buf){return Array.prototype.map.call(new Uint8Array(buf),function(b){return ('0'+b.toString(16)).slice(-2)}).join('')})}
-var MEM={rev:0,data:null};
+var MEM={rev:0,data:null,users:[],adm:DEMO_AUTH?DEMO_AUTH[2]:null};
 function demoRpc(fn,a){
-  if(fn==='bh_login') return sha(a.p_phone+':'+a.p_pass).then(function(hx){return DEMO_AUTH.indexOf(hx)>=0?{ok:true,token:'demo'}:{ok:false,err:'bad'}});
+  var u, i;
+  if(fn==='bh_login') return sha(a.p_phone+':'+a.p_pass).then(function(hx){
+    if(DEMO_AUTH.indexOf(hx)<0) return {ok:false,err:'bad'};
+    u=MEM.users.filter(function(x){return x.phone===a.p_phone})[0];
+    if(!u){u={phone:a.p_phone,name:null,role:hx===MEM.adm?'admin':'user',hx:hx};MEM.users.push(u)}
+    MEM.me=u.phone; return {ok:true,token:'demo',role:u.role};
+  });
   if(fn==='bh_load') return Promise.resolve({ok:true,rev:MEM.rev,data:MEM.data});
   if(fn==='bh_save'){MEM.data=JSON.parse(JSON.stringify(a.p_data));MEM.rev++;return Promise.resolve({ok:true,rev:MEM.rev})}
+  if(fn==='bh_users_list') return Promise.resolve({ok:true,users:MEM.users.map(function(x){return {phone:x.phone,name:x.name,role:x.role}})});
+  if(fn==='bh_user_del'){MEM.users=MEM.users.filter(function(x){if(x.phone===a.p_phone){i=DEMO_AUTH.indexOf(x.hx);if(i>=0)DEMO_AUTH.splice(i,1);return false}return true});return Promise.resolve({ok:true})}
+  if(fn==='bh_user_save'){
+    if(MEM.users.some(function(x){return x.phone===a.p_phone&&x.phone!==a.p_old})) return Promise.resolve({ok:false,err:'exists'});
+    u=a.p_old?MEM.users.filter(function(x){return x.phone===a.p_old})[0]:null;
+    if(!u){u={phone:a.p_phone,hx:null};MEM.users.push(u)}
+    return (a.p_pass||a.p_phone!==u.phone?sha(a.p_phone+':'+(a.p_pass||'')):Promise.resolve(null)).then(function(hx){
+      if(a.p_pass){i=DEMO_AUTH.indexOf(u.hx);if(i>=0)DEMO_AUTH.splice(i,1);u.hx=hx;DEMO_AUTH.push(hx)}
+      if(a.p_old===MEM.me) MEM.me=a.p_phone;
+      u.phone=a.p_phone;u.name=a.p_name||null;u.role=(a.p_old&&a.p_old===S.phone)?'admin':(a.p_role==='admin'?'admin':'user');
+      return {ok:true,phone:a.p_phone};
+    });
+  }
   return Promise.resolve(null);
 }
 function rpc(fn,args){
@@ -1247,6 +1266,7 @@ function loadState(){
   S.loadErr=false;
   return rpc('bh_load',{p_token:S.token}).then(function(r){
     if(!r.ok){logout();return}
+    if(r.role) S.role=r.role;
     if(r.data){applyData(r.data);SY.rev=r.rev;SY.last=JSON.stringify(snapshot())}
     else {applyData(seedData());SY.rev=0;SY.last=''}
     ensureMonths(); var first=!S.ready; S.ready=true; render();
@@ -1254,7 +1274,7 @@ function loadState(){
   }).catch(function(){S.ready=false;S.loadErr=true;render()});
 }
 function logout(){
-  var tk=S.token; S.token=null;S.user=null;S.phone=null;S.ready=false;S.unlock=0; clearTimeout(SY.timer);
+  var tk=S.token; S.token=null;S.user=null;S.phone=null;S.role=null;S.ready=false;S.unlock=0; clearTimeout(SY.timer);
   try{localStorage.removeItem('bh_tok');localStorage.removeItem('bh_user');localStorage.removeItem('bh_ph')}catch(e){}
   if(tk) rpc('bh_logout',{p_token:tk}).catch(function(){});
   $('pwWrap').hidden=true; closeSheet(); render(); window.scrollTo(0,0);
@@ -1300,11 +1320,48 @@ document.addEventListener('submit',function(ev){
   bt2.disabled=true; er2.hidden=true;
   rpc('bh_login',{p_phone:d,p_pass:pw2}).then(function(r){
     if(!r.ok){fail(r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Номер или пароль не подходят');return}
-    S.token=r.token; S.phone=d; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
+    S.token=r.token; S.phone=d; S.role=r.role||'user'; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
     try{localStorage.setItem('bh_tok',S.token);localStorage.setItem('bh_user',S.user);localStorage.setItem('bh_ph',d)}catch(e){}
     render(); loadState(); window.scrollTo(0,0);
   }).catch(function(e){fail(e&&e.message==='cfg'?'Сервер не настроен':'Нет связи с сервером. Проверьте интернет')});
 });
+
+/* ================= пользователи (только управляющий) ================= */
+function fmtP(d){return '+7 '+d.slice(0,3)+' '+d.slice(3,6)+' '+d.slice(6,8)+' '+d.slice(8)}
+function usersSheet(){
+  openSheet(shHead('Пользователи','')+'<p class="hint">Загрузка…</p>');
+  rpc('bh_users_list',{p_token:S.token}).then(function(r){
+    if($('sheetWrap').hidden) return;
+    if(!r||!r.ok){$('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет доступа</p>';return}
+    S.users=r.users; var h=shHead('Пользователи','')+'<div class="fl-list">';
+    r.users.forEach(function(u){var sub=[]; if(u.name) sub.push(esc(u.name)); if(u.role==='admin') sub.push('управляющий'); if(u.phone===S.phone) sub.push('это вы');
+      h+='<button class="fl-row" data-act="u-edit" data-id="'+u.phone+'"><span class="who"><b>'+fmtP(u.phone)+'</b><span>'+(sub.join(' · ')||'пользователь')+'</span></span>'+CHEV+'</button>'});
+    h+='</div>'+(DEMO?'<p class="hint">В демо видны только вы и те, кого добавите здесь</p>':'')+'<div class="btn-row"><button class="btn pri" data-act="u-new">+ Пользователь</button></div>';
+    $('sheet').innerHTML=h;
+  }).catch(function(){if(!$('sheetWrap').hidden) $('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет связи с сервером</p>'});
+}
+function userForm(ph){
+  var u=ph?(S.users||[]).filter(function(x){return x.phone===ph})[0]:null, me=u&&u.phone===S.phone; S.form={uold:u?u.phone:''};
+  var h=shHead(u?'Пользователь':'Новый пользователь','');
+  h+='<div class="field"><label for="uName">Имя</label><input id="uName" autocomplete="off" maxlength="40" value="'+(u?esc(u.name||''):'')+'"></div>';
+  h+='<div class="field"><label for="uPhone">Телефон</label><input id="uPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="16" value="'+(u?fmtP(u.phone):'+7 ')+'" placeholder="+7 900 000 00 00"></div>';
+  h+='<div class="field"><label for="uPass">Пароль — 5 цифр'+(u?' · пусто — не менять':'')+'</label><input id="uPass" inputmode="numeric" autocomplete="off" maxlength="5"></div>';
+  h+='<label class="check" style="border-top:0;margin-top:8px"><input type="checkbox" id="uAdm"'+(u&&u.role==='admin'?' checked':'')+(me?' disabled':'')+'><span>Управляющий — может менять пользователей</span></label>';
+  h+='<p class="err" id="uErr" hidden></p><div class="btn-row"><button class="btn" data-act="users">Назад</button><button class="btn pri" data-act="u-save">Сохранить</button></div>';
+  if(u&&!me) h+='<div class="btn-row" id="uDel"><button class="btn danger" data-act="u-del" data-id="'+u.phone+'">Удалить пользователя</button></div>';
+  openSheet(h);
+}
+function saveUser(){
+  var d=phoneDigits($('uPhone').value), pw=$('uPass').value.trim(), er=$('uErr'), old=S.form.uold;
+  var fail=function(m){er.textContent=m;er.hidden=false};
+  if(d.length<10){fail('Введите номер полностью');$('uPhone').focus();return}
+  if((!old||pw)&&!/^[0-9]{5}$/.test(pw)){fail('Пароль — ровно 5 цифр');$('uPass').focus();return}
+  rpc('bh_user_save',{p_token:S.token,p_old:old,p_phone:d,p_pass:pw,p_name:$('uName').value.trim(),p_role:$('uAdm').checked?'admin':'user'}).then(function(r){
+    if(!r||!r.ok){fail(r&&r.err==='exists'?'Такой номер уже есть':r&&r.err==='forbidden'?'Нет доступа':'Не удалось сохранить');return}
+    if(old&&old===S.phone&&d!==old){S.phone=d;S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);try{localStorage.setItem('bh_ph',d);localStorage.setItem('bh_user',S.user)}catch(e){}}
+    toast(old?'Пользователь сохранён':'Пользователь добавлен'); usersSheet();
+  }).catch(function(){fail('Нет связи с сервером')});
+}
 
 /* ================= каркас ================= */
 function applyTheme(){try{document.documentElement.setAttribute('data-theme',S.night?'dark':'light');localStorage.setItem('bh_night',S.night?'1':'0')}catch(e){}}
@@ -1312,7 +1369,7 @@ function render(){
   var who=$('who');
   if(!S.token){document.body.classList.add('auth'); who.innerHTML='<b>'+mName(CUR)+'</b>учёт аренды'; lockBar(); renderLogin(); return}
   var nn=S.ready&&notifOn()?notices().n:0;
-  who.innerHTML='<span class="who-top"><button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
+  who.innerHTML='<span class="who-top">'+(S.role==='admin'?'<button class="bell" data-act="users" aria-label="Пользователи"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 5.2a3 3 0 010 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/></svg></button>':'')+'<button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
   lockBar();
   if(!S.ready){
     document.body.classList.add('auth');
@@ -1342,7 +1399,7 @@ var toastT=null;
 function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(function(){t.hidden=true},2800)}
 
 /* действия, которые меняют данные, — только после пароля */
-var PROT=['pay','pay-full','pay-save','debt-pay','debt-wipe-yes','t-save','t-out-yes','edit-on','z-add','z-del-yes','z-vadd','z-vdel','exp-save','exp-del-yes','upay','calc-issue','rc','rc-all','h-ok','h-all','h-clear-yes'];
+var PROT=['pay','pay-full','pay-save','debt-pay','debt-wipe-yes','t-save','t-out-yes','edit-on','z-add','z-del-yes','z-vadd','z-vdel','exp-save','exp-del-yes','upay','calc-issue','rc','rc-all','h-ok','h-all','h-clear-yes','u-save','u-del-yes'];
 document.addEventListener('click',function(ev){
   if(ev.target===$('sheetWrap')){closeSheet();return}
   if(Date.now()-B.skip<400&&ev.target.closest&&ev.target.closest('#scene')) return;
@@ -1414,6 +1471,12 @@ document.addEventListener('click',function(ev){
     case 't-out-no': $('tfOut').innerHTML='<button class="btn danger" data-act="t-out">Арендатор выехал</button>'; break;
     case 't-out-yes': t=tById(S.form.tid); t.end=CUR; ZL.forEach(function(z){if(z.t===t.id){z.t=null;z.a=null}}); closeSheet(); render(); toast(t.n+': выехал, помещение свободно'); break;
     case 'notif': notifSheet(); break;
+    case 'users': usersSheet(); break;
+    case 'u-new': userForm(null); break;
+    case 'u-edit': userForm(id); break;
+    case 'u-save': saveUser(); break;
+    case 'u-del': $('uDel').innerHTML='<button class="btn danger" data-act="u-del-yes" data-id="'+id+'">Точно удалить?</button><button class="btn" data-act="u-edit" data-id="'+id+'">Отмена</button>'; break;
+    case 'u-del-yes': rpc('bh_user_del',{p_token:S.token,p_phone:id}).then(function(r){toast(r&&r.ok?'Пользователь удалён':'Не удалось удалить'); usersSheet();}).catch(function(){toast('Нет связи с сервером')}); break;
     case 'note-add': (function(){var tx=$('ntText').value.trim(); if(!tx){$('ntText').focus();return} S.notes.push({id:'n'+(++S.seq),text:tx,date:$('ntDate').value||null,done:false}); render(); notifSheet(); toast('Заметка добавлена');})(); break;
     case 'note-del': S.notes=S.notes.filter(function(n){return n.id!==id}); render(); notifSheet(); break;
     case 'em': S.em=Math.max(MINM,Math.min(CUR,S.em+parseInt(id,10))); S.ecat='all'; render(); break;
@@ -1436,7 +1499,7 @@ document.addEventListener('click',function(ev){
 function capShow(ev){var el=ev.target.closest&&ev.target.closest('[data-cap]'); if(!el) return; var o=$(el.getAttribute('data-cap-for')); if(o) o.textContent=el.getAttribute('data-cap');}
 document.addEventListener('mouseover',capShow); document.addEventListener('focusin',capShow); document.addEventListener('click',capShow);
 document.addEventListener('input',function(ev){
-  if(ev.target.id==='lgPhone'){ev.target.value=fmtPhone(ev.target.value);return}
+  if(ev.target.id==='lgPhone'||ev.target.id==='uPhone'){ev.target.value=fmtPhone(ev.target.value);return}
   if(S.calc&&$('sheet').contains(ev.target)){calcRead();drawCalc();}
 });
 document.addEventListener('change',function(ev){
