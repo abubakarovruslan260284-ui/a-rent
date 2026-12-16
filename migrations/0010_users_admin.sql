@@ -2,7 +2,12 @@
 -- Управляющий (role = 'admin') добавляет, меняет и удаляет пользователей: номер — 10 цифр, пароль — 5 цифр.
 
 alter table public.bh_users add column if not exists role text not null default 'user';
-update public.bh_users set role = 'admin' where phone = '9280048048';
+-- При первичной настройке передайте номер через локальный параметр
+-- app.bh_bootstrap_phone в защищённой сессии администратора базы данных.
+-- Реальные номера и учётные данные не входят в репозиторий.
+update public.bh_users set role = 'admin'
+ where phone = nullif(current_setting('app.bh_bootstrap_phone', true), '')
+   and not exists (select 1 from public.bh_users where role = 'admin');
 
 create or replace function public.bh_login(p_phone text, p_pass text)
 returns jsonb language plpgsql security definer set search_path = public, extensions as $$
