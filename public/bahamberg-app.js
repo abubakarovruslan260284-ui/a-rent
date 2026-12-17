@@ -87,7 +87,7 @@ function zArea(z){
   if(t&&ZL.filter(function(x){return x.t===z.t}).length===1) return t.a;
   return geom(z);
 }
-function zi(z){var t=z.t?tById(z.t):null; return {id:z.id,vac:!t,n:t?t.n:'Свободно',a:zArea(z),st:!t?'vac':rentDebt(t)>0?'debt':'ok',t:t}}
+function zi(z){var t=z.t?tById(z.t):null; return {id:z.id,vac:!t,n:t?t.n:'Свободно',a:zArea(z),st:!t?'vac':isLimited()?(limitedDue(t)?'debt':'ok'):rentDebt(t)>0?'debt':'ok',t:t}}
 function vacArea(){var v=0;ZL.forEach(function(z){if(!z.t||!tById(z.t))v+=zArea(z)});return v}
 function live(i){
   i=i==null?CUR:i; var r={plan:0,got:0,dRent:0,dUtil:0,leased:0};
@@ -105,7 +105,7 @@ var CHEV='<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="non
 var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 var TOUCH=!!(window.matchMedia&&window.matchMedia('(hover: none)').matches);
 function mStep(a,m,lo,hi){return '<div class="mstep"><button class="arr" data-act="'+a+'" data-id="-1" aria-label="Предыдущий месяц"'+(m<=lo?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="'+a+'" data-id="1" aria-label="Следующий месяц"'+(m>=hi?' disabled':'')+'>›</button></div>'}
-function unlocked(){return Date.now()<S.unlock}
+function unlocked(){return isManager()}
 
 /* ================= ЗДАНИЕ ================= */
 var W3=238,D3=153,ZOFF=-72;
@@ -115,7 +115,7 @@ function capDef(){return TOUCH?'Коснитесь этажа · второе к
 function lvIdx(f){for(var i=0;i<LV.length;i++)if(LV[i].f===f)return i;return -1}
 function floorState(f){
   var o={a:0,vac:0,debt:0,names:[]};
-  zonesOf(f).forEach(function(z){var i=zi(z); if(i.vac){o.vac+=i.a}else{o.a+=i.a; if(o.names.indexOf(i.n)<0){o.names.push(i.n);o.debt+=debt(i.t)}}});
+  zonesOf(f).forEach(function(z){var i=zi(z); if(i.vac){o.vac+=i.a}else{o.a+=i.a; if(o.names.indexOf(i.n)<0){o.names.push(i.n);o.debt+=isLimited()?(limitedDue(i.t)?1:0):debt(i.t)}}});
   return o;
 }
 function ribs(f,style){
@@ -247,6 +247,7 @@ function arTool(action,icon,caption,label){
   return '<button type="button" data-camera="'+action+'" aria-label="'+caption+'" title="'+caption+'">'+arIcon(icon)+(label?'<span>'+label+'</span>':'')+'</button>';
 }
 function arStatus(){
+  if(isLimited()&&!hasStatuses())return null;
   var map={};
   FL.forEach(function(f){map[f]=zonesOf(f).map(function(z){
     var item=zi(z);
@@ -306,7 +307,7 @@ function arCreate(host){
     if(!current())return;
     arClear();AR.promise=null;
     stage.className='card stage'+(S.night?' night':'');stage.removeAttribute('aria-busy');
-    stage.innerHTML=b3d()+'<p class="capline cap-b" id="capB">'+capDef()+'</p><div class="ar-key"><span>Оплачено</span><span>Долг</span><span>Свободно</span></div>';
+    stage.innerHTML=b3d()+'<p class="capline cap-b" id="capB">'+capDef()+'</p>'+arKey();
     startB();
   }
   arLoad().then(function(){
@@ -332,7 +333,7 @@ function arCommand(action){
     case 'minus': scene.zoom(1/1.19);break;
     case 'env': AR.streets=!AR.streets;scene.setStreets(AR.streets);break;
     case 'reset': scene.reset();break;
-    case 'colors': AR.colors=!AR.colors;scene.setOccupancy(AR.colors?arStatus():null);break;
+    case 'colors': if(isLimited()&&!hasStatuses())return; AR.colors=!AR.colors;scene.setOccupancy(AR.colors?arStatus():null);break;
     case 'expand': AR.full=!AR.full;break;
   }
   arSyncButtons();
@@ -343,20 +344,29 @@ document.addEventListener('keydown',function(e){
 function arLevel(f){
   var o=floorState(f);
   var detail=fmt(o.a)+' м²'+(o.vac?' · свободно '+fmt(o.vac)+' м²':'');
-  var badge=o.debt?'<span class="ar-sum due">'+rub(o.debt)+'</span>':o.vac?'<span class="ar-sum free">Свободно</span>':'<span class="ar-ok" aria-label="Без долгов">'+arIcon('check')+'</span>';
+  var badge;
+  if(isLimited())badge=o.debt?'<span class="ar-sum due">Есть долг</span>':o.vac?'<span class="ar-sum free">Свободно</span>':'';
+  else badge=o.debt?'<span class="ar-sum due">'+rub(o.debt)+'</span>':o.vac?'<span class="ar-sum free">Свободно</span>':'<span class="ar-ok" aria-label="Без долгов">'+arIcon('check')+'</span>';
   return '<button class="ar-level" data-level="'+f+'" data-act="floor" data-id="'+f+'"><span class="ar-number">'+flNum(f)+'</span><span class="ar-tenant"><b>'+esc(o.names.join(', ')||'Свободно')+'</b><small>'+detail+'</small></span>'+badge+CHEV+'</button>';
+}
+function arKey(){
+  if(isLimited()&&!hasStatuses())return '';
+  var title=isLimited()?'Статус по аренде и коммунальным платежам':'Цвет показывает оплату аренды. Суммы долгов по этажам включают коммунальные платежи.';
+  return '<div class="ar-key" title="'+title+'"><span>'+(isLimited()?'Без долга':'Оплачено')+'</span><span>Долг</span><span>Свободно</span></div>';
 }
 function arModel(){
   return '<section id="ar-stage" aria-busy="true" aria-label="Модель здания" class="ar-stage">'+
   '<div id="ar-canvas"></div><div class="ar-load" role="status">Загрузка модели…</div>'+
-  '<div class="ar-top"><div class="ar-glass ar-segment">'+arTool('home','cube','Вид здания','Обзор')+arTool('floors','split','Раздвинуть этажи','Этажи')+arTool('orbit','orbit','Вращать модель','Облёт')+'</div>'+
+  '<div class="ar-top"><div class="ar-glass ar-segment">'+arTool('home','cube','Вид здания','Здание')+arTool('floors','split','Раздвинуть этажи','Этажи')+arTool('orbit','orbit','Вращать модель','Облёт')+'</div>'+
   '<div class="ar-glass">'+arTool('expand','expand','Во весь экран')+'</div></div>'+
   '<div class="ar-glass ar-quick" role="group" aria-label="Планы этажей">'+FL.map(function(f){return '<button data-act="floor" data-id="'+f+'" data-level="'+f+'" title="'+esc(flName(f))+'">'+flNum(f)+'</button>'}).join('')+'</div>'+
   '<div class="ar-glass ar-zoom">'+arTool('env','env','Улицы и озеленение')+arTool('reset','center','Исходный ракурс')+'<hr>'+arTool('plus','plus','Приблизить')+arTool('minus','minus','Отдалить')+'</div>'+
   '<div id="ar-info" class="ar-glass" hidden></div>'+
-  '<div class="ar-bottom"><div class="ar-glass ar-switch">'+arTool('colors','status','Статусы оплаты аренды на фасаде','Статусы')+'<div class="ar-key" title="Цвет показывает оплату аренды. Суммы долгов по этажам включают коммунальные платежи."><span>Оплачено</span><span>Долг</span><span>Свободно</span></div></div></div></section>';
+  '<div class="ar-bottom">'+(isLimited()&&!hasStatuses()?'<span class="ar-glass ar-plan-tip">Выберите этаж, чтобы открыть план</span>':
+  '<div class="ar-glass ar-switch">'+arTool('colors','status',isLimited()?'Статусы оплаты на фасаде':'Статусы оплаты аренды на фасаде','Статусы')+arKey()+'</div>')+'</div></section>';
 }
 function arAside(){
+  if(isLimited())return limitedAside();
   var l=live(), d=l.dRent+l.dUtil, occ=Math.round(l.leased/l.total*100), alerts=notices(), pending=S.notes.filter(function(n){return !n.done});
   var owing=T.filter(function(t){return debt(t)>0}).sort(function(a,b){return debt(b)-debt(a)}).slice(0,3).map(function(t){return t.n});
   var h='<aside class="ar-aside"><div class="ar-breakdown card">'+
@@ -398,6 +408,80 @@ function renderFacade(){
   };
 }
 
+/* В «Обзоре» и для учредителя используем только данные открытого плана.
+   Признаки задолженности приходят с сервера отдельно от сумм. */
+function limitedDue(t){return hasStatuses()&&(t.st==='debt'||t.utilDebt===true)}
+function limitedBadge(t){
+  if(!t||!hasStatuses())return '';
+  if(limitedDue(t)){
+    var label=t.st==='debt'?(t.utilDebt?'Долг по аренде и ЖКУ':'Долг по аренде'):'Долг по ЖКУ';
+    return '<span class="pill debt">'+label+'</span>';
+  }
+  if(t.st==='ok')return '<span class="pill ok">Оплачено</span>';
+  return '<span class="pill mut">Нет начислений</span>';
+}
+function limitedAside(){
+  var area=T.reduce(function(total,t){return total+Number(t.a||0)},0);
+  var vac=vacArea(),total=area+vac,pct=total?Math.round(area/total*100):0;
+  var pending=S.notes.filter(function(n){return !n.done}).length;
+  var h='<aside class="ar-aside ar-limited"><section class="card">'+
+    '<button class="ar-summary" data-act="nav" data-id="arendatory"><span>'+
+    '<span class="ar-label">В здании '+arIcon('arrow')+'</span><b>'+T.length+' '+plural(T.length,'арендатор','арендатора','арендаторов')+'</b>'+
+    '<small>Сдано '+fmt(area)+' из '+fmt(total)+' м²</small></span>'+
+    '<span class="ar-progress" style="--ar-p:'+pct+'%" aria-label="Сдано '+pct+'%"><b>'+pct+'%</b></span></button>';
+  if(hasStatuses()){
+    var due=T.filter(limitedDue).length;
+    h+='<div class="ar-facts"><button data-act="debtors"><small>С задолженностью '+arIcon('arrow')+'</small><b'+(due?' class="due"':'')+'>'+due+'</b></button></div>';
+  }
+  h+='</section><section class="card ar-levels"><div class="ar-line"><h2>По этажам</h2><span>Свободно '+fmt(vac)+' м²</span></div>'+
+    '<div class="ar-list">'+FL.map(arLevel).join('')+'</div></section>';
+  return h+'<section class="card ar-reminder"><button data-act="notif">'+arIcon('tasks')+'<span><b>Задачи и напоминания</b><small>'+
+    (pending?pending+' '+plural(pending,'задача','задачи','задач'):'Нет открытых задач')+'</small></span>'+CHEV+'</button></section></aside>';
+}
+function limitedZone(z){
+  var i=zi(z),badge=limitedBadge(i.t);
+  return '<div class="zcard rise"><h3>'+esc(i.n)+'</h3><div class="kv"><span>Площадь</span><b>'+fmt(i.a)+' м²</b></div>'+
+    (badge?'<div class="kv"><span>Статус</span>'+badge+'</div>':'')+'</div>';
+}
+function limitedSpace(id){
+  var z=zById(id);
+  if(!z||FL.indexOf(z.f)<0)return;
+  S.sel=z.id;S.floor=z.f;S.anim=true;
+  S.view='zdanie';render();window.scrollTo(0,0);try{location.hash='zdanie'}catch(e){}
+}
+function limitedTenants(){
+  var vis=T.slice(),list=vis, h='<div class="head"><h1 class="h1">Арендаторы</h1></div><div class="stack">';
+  if(hasStatuses()){
+    var groups={all:vis,debt:vis.filter(limitedDue),paid:vis.filter(function(t){return t.st==='ok'&&!limitedDue(t)})};
+    var active=S.tf==='debt'||S.tf==='paid'?S.tf:'all';
+    list=groups[active];
+    h+='<div class="chips" role="group" aria-label="Статус оплаты">';
+    ['all','debt','paid'].forEach(function(key){
+      h+='<button class="chip" data-act="tf" data-id="'+key+'" aria-pressed="'+(active===key)+'">'+
+        ({all:'Все',debt:'С долгом',paid:'Оплатили'})[key]+'<small>'+groups[key].length+'</small></button>';
+    });
+    h+='</div>';
+  }
+  h+='<div class="rows lim-rows">';
+  if(!list.length) h+='<div class="empty">'+(hasStatuses()&&S.tf==='debt'?'Задолженности нет':'Нет арендаторов')+'</div>';
+  list.sort(function(a,b){return (Number(tfl(b))||-2)-(Number(tfl(a))||-2)||a.n.localeCompare(b.n,'ru')});
+  list.forEach(function(t){
+    var zones=ZL.filter(function(z){return z.t===t.id&&FL.indexOf(z.f)>=0});
+    var floors=FL.filter(function(f){return zones.some(function(z){return z.f===f})});
+    var where=floors.length?floors.map(function(f){return f==='-1'?'−1 этаж':flName(f)}).join(', '):'Вне плана';
+    h+='<div class="row">'+(zones.length?'<button class="rmain" data-act="tenant-space" data-id="'+esc(zones[0].id)+'">':'<div class="rmain">')+
+      '<span class="fl-badge" aria-hidden="true">'+(floors.length?flNum(floors[0]):'·')+'</span><span class="tx"><b>'+esc(t.n)+'</b><span class="s">'+where+' · '+fmt(t.a)+' м²</span></span>'+
+      limitedBadge(t)+(zones.length?CHEV+'</button>':'</div>')+'</div>';
+  });
+  $('view').innerHTML=h+'</div></div>';
+}
+function renderLimited(){
+  S.edit=false;
+  if(S.view==='arendatory')limitedTenants();
+  else if(S.floor!==null)renderFloor();
+  else renderFacade();
+}
+
 function nameLines(n,w){
   if(n.length*5.3<=w-8) return [n];
   var p=n.split(' '); if(p.length<2) return [n];
@@ -411,7 +495,7 @@ function planBase(f){
   return s+'<line class="thin" x1="182" y1="13.5" x2="236" y2="13.5"/>';
 }
 function planSvg(f){
-  var ed=S.edit, x, y, s='<svg class="plan'+(S.anim?' rise':'')+(ed?' ed':'')+'" id="plan" viewBox="0 0 262 196" role="group" aria-label="План: '+flName(f)+'"><g transform="translate(15,27)">';
+  var ed=S.edit&&isManager(), x, y, s='<svg class="plan'+(S.anim?' rise':'')+(ed?' ed':'')+'" id="plan" viewBox="0 0 262 196" role="group" aria-label="План: '+flName(f)+'"><g transform="translate(15,27)">';
   if(f!=='-1'){ s+='<rect class="ext" x="2" y="-21" width="42" height="19"/>'; for(x=8;x<40;x+=4) s+='<line class="thin" x1="'+x+'" y1="-19" x2="'+x+'" y2="-4"/>'; }
   s+=planBase(f);
   if(ed){ for(x=11.5;x<SX1;x+=10) s+='<line class="grid" x1="'+x+'" y1="'+SY0+'" x2="'+x+'" y2="'+SY1+'"/>'; for(y=11.5;y<SY1;y+=10) s+='<line class="grid" x1="'+SX0+'" y1="'+y+'" x2="'+SX1+'" y2="'+y+'"/>'; }
@@ -445,6 +529,7 @@ function dimText(z){var n=z.pts.length;return 'На плане '+geom(z)+' м² 
 function zonePanel(){
   var z=S.sel?zById(S.sel):null;
   if(!z) return '<div class="zcard"><p class="hint" style="margin:0">Выберите помещение на плане</p></div>';
+  if(isLimited())return limitedZone(z);
   var i=zi(z), h='<div class="zcard rise">';
   if(i.vac){
     h+='<h3>Свободно</h3><p class="hint" style="margin:0 0 8px">'+flName(z.f)+'</p><div class="kv"><span>Площадь</span><b>'+i.a+' м²</b></div><div class="kv"><span>Ориентир аренды</span><b>'+rub(i.a*1000)+' <span class="ex">оценка</span></b></div></div>';
@@ -470,11 +555,15 @@ function renderFloor(){
   var f=S.floor, o=floorState(f), zs=zonesOf(f), h='';
   h+='<div class="head"><div><button class="btn sm ghost" data-act="facade" style="margin-bottom:10px">← Здание</button><h1 class="h1">'+flName(f)+'</h1><p>'+fmt(o.a)+' м² сдано'+(o.vac?' · '+o.vac+' м² свободно':'')+'</p></div>';
   h+='<div class="lift" role="group" aria-label="Этаж">'; FL.forEach(function(x){h+='<button data-act="floor" data-id="'+x+'" aria-pressed="'+(x===f)+'" aria-label="'+flName(x)+'">'+flNum(x)+'</button>'}); h+='</div></div>';
-  h+='<div class="bld"><section class="card" style="padding:10px"><div id="planBox">'+planSvg(f)+'</div><div class="btn-row" style="margin:4px 4px 4px">'+(S.edit?'<button class="btn" data-act="z-add">+ Блок</button><button class="btn pri" data-act="edit-off">Готово</button>':'<button class="btn" data-act="edit-on">Изменить планировку</button>')+'</div></section>';
-  h+='<div class="stack" id="zoneSide">'+(S.edit?editPanel():zonePanel())+'<section class="card"><div class="fl-list">';
+  h+='<div class="bld"><section class="card" style="padding:10px"><div id="planBox">'+planSvg(f)+'</div>'+(isManager()?'<div class="btn-row" style="margin:4px 4px 4px">'+(S.edit?'<button class="btn" data-act="z-add">+ Блок</button><button class="btn pri" data-act="edit-off">Готово</button>':'<button class="btn" data-act="edit-on">Изменить планировку</button>')+'</div>':'')+'</section>';
+  h+='<div class="stack'+(isLimited()?' lim-zones':'')+'" id="zoneSide">'+(isManager()&&S.edit?editPanel():zonePanel())+'<section class="card"><div class="fl-list">';
   if(!zs.length) h+='<div class="empty">Блоков нет</div>';
   zs.forEach(function(z){
     var i=zi(z);
+    if(isLimited()){
+      h+='<button class="fl-row" data-act="zone" data-id="'+esc(z.id)+'" aria-pressed="'+(S.sel===z.id)+'"><span class="who"><b>'+esc(i.n)+'</b><span>'+fmt(i.a)+' м²</span></span>'+limitedBadge(i.t)+'</button>';
+      return;
+    }
     h+='<button class="fl-row" data-act="zone" data-id="'+z.id+'" aria-pressed="'+(S.sel===z.id)+'"><span class="who"><b>'+esc(i.n)+'</b><span>'+i.a+' м²'+(i.vac?'':' · '+(i.t.rent?fmt(i.t.rent)+' ₽':'льготно'))+'</span></span>'+(i.st==='vac'?'<span class="pill idle">свободно</span>':i.st==='debt'?'<span class="pill debt">'+fmt(debt(i.t))+'</span>':'<span class="pill ok">✓</span>')+'</button>';
   });
   h+='</div></section></div></div>';
@@ -482,7 +571,10 @@ function renderFloor(){
 }
 function enterFloor(f){
   var done=function(){S.anim=true; S.floor=f; S.vsel=null; S.esel=null; var zs=zonesOf(f); S.sel=(!S.edit&&zs.length===1)?zs[0].id:null; render(); window.scrollTo(0,0)};
-  if(S.floor===null&&$('scene')&&!reduce) dive(f,done); else done();
+  if(S.floor===null&&$('scene')&&!reduce){
+    var scene=$('scene');
+    dive(f,function(){if(scene.isConnected&&S.ready)done()});
+  }else done();
 }
 /* правка блоков: многоугольник — точки, стороны, перенос */
 var zdrag=null;
@@ -516,7 +608,7 @@ document.addEventListener('pointerdown',function(ev){
   if(!S.edit||!$('plan')) return;
   var el=ev.target.closest('[data-zv],[data-ze],[data-zd]'); if(!el) return;
   var z=zById(el.getAttribute('data-id')); if(!z) return;
-  if(!unlocked()){ev.preventDefault();askPass(function(){});return}
+  if(!unlocked()){ev.preventDefault();expireIfNeeded();return}
   var p=svgPt(ev), mode=el.hasAttribute('data-zv')?'v':el.hasAttribute('data-ze')?'e':'move', idx=parseInt(el.getAttribute('data-zv')||el.getAttribute('data-ze')||'0',10);
   if(mode==='v'){S.vsel=idx;S.esel=null} else if(mode==='e'){S.esel=idx;S.vsel=null} else if(S.sel!==z.id){S.vsel=null;S.esel=null}
   zdrag={z:z,mode:mode,idx:idx,sx:p.x,sy:p.y,op:z.pts.map(function(q){return q.slice()}),moved:false};
@@ -571,7 +663,7 @@ function renderTenants(){
   var deb=vis.filter(function(t){return debt(t)>0}), paid=vis.filter(function(t){var c=rec(t,m);return c&&c.due>0&&c.paid>=c.due});
   var h='<div class="head"><h1 class="h1">Арендаторы</h1>'+mStep('tm',m,minT(),CUR)+'</div><div class="stack">';
   h+='<section class="card"><div class="card-h"><h2>Аренда за '+mLow(m)+'</h2><span class="side">собрано '+l.pct+'%</span></div><div class="prog" role="img" aria-label="Собрано '+l.pct+' процентов"><i style="width:'+l.pct+'%"></i></div><p class="hint">'+rub(l.got)+' из '+rub(l.plan)+(l.dRent+l.dUtil?' · общий долг '+rub(l.dRent+l.dUtil):'')+'</p></section>';
-  h+='<div class="chips" role="group" aria-label="Фильтр"><button class="chip" data-act="tf" data-id="all" aria-pressed="'+(S.tf==='all')+'">Все<small>'+vis.length+'</small></button><button class="chip" data-act="tf" data-id="debt" aria-pressed="'+(S.tf==='debt')+'">Должники<small>'+deb.length+'</small></button><button class="chip" data-act="tf" data-id="paid" aria-pressed="'+(S.tf==='paid')+'">Оплатили<small>'+paid.length+'</small></button><button class="chip" data-act="recon">Сверка</button><button class="chip" data-act="t-new">+ Арендатор</button></div>';
+  h+='<div class="chips" role="group" aria-label="Фильтр"><button class="chip" data-act="tf" data-id="all" aria-pressed="'+(S.tf==='all')+'">Все<small>'+vis.length+'</small></button><button class="chip" data-act="tf" data-id="debt" aria-pressed="'+(S.tf==='debt')+'">Должники<small>'+deb.length+'</small></button><button class="chip" data-act="tf" data-id="paid" aria-pressed="'+(S.tf==='paid')+'">Оплатили<small>'+paid.length+'</small></button><button class="chip" data-act="recon">Сверка</button>'+(isManager()?'<button class="chip" data-act="t-new">+ Арендатор</button>':'')+'</div>';
   var list=(S.tf==='debt'?deb:S.tf==='paid'?paid:vis).slice().sort(function(a,b){return debt(b)-debt(a)});
   h+='<div class="rows">';
   if(!list.length) h+='<div class="empty">Здесь пусто</div>';
@@ -579,6 +671,7 @@ function renderTenants(){
     var c=rec(t,m), d=debt(t), f=tfl(t), a;
     if(!c) a='<span class="pill mut">—</span>';
     else if(!c.due) a='<span class="pill mut">'+(t.rent?'не начислено':'льготно')+'</span>';
+    else if(c.paid<=0&&!isManager()) a='<span class="pill debt">К оплате '+fmt(c.due)+'</span>';
     else if(c.paid<=0) a='<button class="btn pri sm" data-act="pay" data-id="'+t.id+'">Получил '+fmt(c.due)+'</button>';
     else if(c.paid<c.due) a='<span class="pill idle">'+fmt(c.paid)+' из '+fmt(c.due)+'</span>';
     else a='<span class="pill ok">✓ '+fmt(c.paid)+'</span>';
@@ -587,15 +680,20 @@ function renderTenants(){
   h+='</div></div>';
   $('view').innerHTML=h;
 }
+function readStatus(st){
+  if(!st)return '<span></span>';
+  var label=st==='ok'?'Оплачено':st==='part'?'Частично оплачено':'Не оплачено';
+  return '<span class="rc-c '+st+'" role="img" aria-label="'+label+'" title="'+label+'">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</span>';
+}
 function reconSheet(){
   var ms=[], i, lo=minT(); for(i=Math.max(lo,S.rw-5);i<=S.rw;i++) ms.push(i);
   var h=shHead('Сверка оплат','Клетка — оплачено или нет')+mStep('rc-w',S.rw,Math.min(CUR,lo+5),CUR)+'<div class="tbl-w" style="margin-top:8px"><table class="tbl rc"><thead><tr><th></th>';
-  ms.forEach(function(m){h+='<th><button class="rc-h" data-act="rc-all" data-id="'+m+'" aria-label="'+mName(m)+': все оплатили">'+mShort(m)+'<br>все ✓</button></th>'});
+  ms.forEach(function(m){h+='<th>'+(isManager()?'<button class="rc-h" data-act="rc-all" data-id="'+m+'" aria-label="'+mName(m)+': все оплатили">'+mShort(m)+'<br>все ✓</button>':'<span title="'+mName(m)+'">'+mShort(m)+'</span>')+'</th>'});
   h+='</tr></thead><tbody>';
   T.filter(function(t){return ms.some(function(m){var c=rec(t,m);return c&&c.due>0})}).forEach(function(t){
     h+='<tr><td>'+esc(t.n)+'</td>';
     ms.forEach(function(m){var c=rec(t,m), st=c&&c.due?(c.paid>=c.due?'ok':c.paid>0?'part':'no'):'';
-      h+='<td>'+(st?'<button class="rc-c '+st+'" data-act="rc" data-id="'+t.id+'|'+m+'" aria-label="'+esc(t.n+', '+mName(m)+': '+(st==='ok'?'оплачено':st==='part'?'частично':'не оплачено'))+'">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</button>':'')+'</td>'});
+      h+='<td>'+(!isManager()?readStatus(st):st?'<button class="rc-c '+st+'" data-act="rc" data-id="'+t.id+'|'+m+'" aria-label="'+esc(t.n+', '+mName(m)+': '+(st==='ok'?'оплачено':st==='part'?'частично':'не оплачено'))+'">'+(st==='ok'?'✓':st==='part'?'½':'×')+'</button>':'')+'</td>'});
     h+='</tr>';
   });
   openSheet(h+'</tbody></table></div><div class="btn-row"><button class="btn pri" data-act="close">Готово</button></div>');
@@ -617,14 +715,17 @@ function tenantSheet(id){
     if(old>0) h+='<div class="kv"><span>за другие месяцы</span><b>'+rub(old)+'</b></div>';
     if(rd>0) h+='<div class="kv"><span>аренда за '+mLow(m)+'</span><b>'+rub(rd)+'</b></div>';
     if(ud>0) h+='<div class="kv"><span>коммуналка</span><b>'+rub(ud)+'</b></div>';
-    h+='</div><div class="btn-row" id="wipeRow"><button class="btn danger sm" data-act="debt-wipe" data-id="'+t.id+'">Списать долг</button></div>';
+    h+='</div>';
+    if(isManager()) h+='<div class="btn-row" id="wipeRow"><button class="btn danger sm" data-act="debt-wipe" data-id="'+t.id+'">Списать долг</button></div>';
   } else h+='<div class="bal"><div class="lbl">Баланс</div><div class="big">Долгов нет</div></div>';
-  if(c&&c.due>0){
+  if(c&&!isManager()){
+    h+='<div class="sec"><div class="lbl">Оплата за '+mLow(m)+'</div><div class="kv"><span>Начислено</span><b>'+rub(c.due)+'</b></div><div class="kv"><span>Получено</span><b>'+rub(c.paid)+'</b></div></div>';
+  } else if(c&&c.due>0){
     h+='<div class="sec"><div class="lbl">Оплата за '+mLow(m)+'</div><div class="inline" style="margin-top:8px"><div class="field"><label for="payAmt">Получено, ₽</label><input id="payAmt" inputmode="numeric" autocomplete="off" value="'+(c.paid||'')+'" placeholder="'+c.due+'"></div><button class="btn pri" data-act="pay-save" data-id="'+t.id+'">Записать</button></div>';
     if(rd>0) h+='<div class="btn-row"><button class="btn" data-act="pay-full" data-id="'+t.id+'">Получил всю сумму · '+fmt(c.due)+'</button></div>';
     h+='</div>';
   }
-  if(old>0) h+='<div class="sec"><div class="lbl">В счёт долга</div><div class="inline" style="margin-top:8px"><div class="field"><label for="debtPay">Получили, ₽</label><input id="debtPay" inputmode="numeric" autocomplete="off"></div><button class="btn" data-act="debt-pay" data-id="'+t.id+'">Записать</button></div><p class="err" id="debtErr" hidden></p></div>';
+  if(isManager()&&old>0) h+='<div class="sec"><div class="lbl">В счёт долга</div><div class="inline" style="margin-top:8px"><div class="field"><label for="debtPay">Получили, ₽</label><input id="debtPay" inputmode="numeric" autocomplete="off"></div><button class="btn" data-act="debt-pay" data-id="'+t.id+'">Записать</button></div><p class="err" id="debtErr" hidden></p></div>';
   h+='<div class="sec"><div class="lbl">Договор</div><div class="kv"><span>Аренда в месяц</span><b>'+(t.rent?rub(t.rent):'льготно')+'</b></div>';
   if(t.rent&&t.a) h+='<div class="kv"><span>Ставка</span><b>'+fmt(t.rent/t.a)+' ₽ за м²</b></div>';
   h+='<div class="kv"><span>Начало</span><b>'+(t.from?dLong(t.from):mName(t.start).toLowerCase())+'</b></div>';
@@ -633,12 +734,13 @@ function tenantSheet(id){
   h+='</div>';
   if(t.rent) h+='<div class="sec"><div class="lbl">12 месяцев</div>'+strip(t)+'</div>';
   h+='<div class="btn-row"><button class="btn pri" data-act="hist" data-id="'+t.id+'">История и каникулы</button></div>';
-  h+='<div class="btn-row"><button class="btn" data-act="show-floor" data-id="'+t.id+'">На плане</button><button class="btn" data-act="t-edit" data-id="'+t.id+'">Изменить</button></div>';
+  h+='<div class="btn-row"><button class="btn" data-act="show-floor" data-id="'+t.id+'">На плане</button>'+(isManager()?'<button class="btn" data-act="t-edit" data-id="'+t.id+'">Изменить</button>':'')+'</div>';
   openSheet(h);
 }
 /* история по месяцам: начислено и получено правятся вручную; 0 в «Начислено» — каникулы */
 function histRow(t,i){
   var c=rec(t,i)||{due:0,paid:0}, st=c.due>0?(c.paid>=c.due?'ok':c.paid>0?'part':'no'):'';
+  if(!isManager())return '<div class="hrow"><span class="hm">'+mShort(i)+' '+String(mY(i)).slice(2)+'</span><span class="hval">'+fmt(c.due)+'</span><span class="hval">'+fmt(c.paid)+'</span>'+readStatus(st)+'</div>';
   return '<div class="hrow" id="hr_'+i+'"><span class="hm">'+mShort(i)+' '+String(mY(i)).slice(2)+(c.due===0&&t.rent>0?'<small>не начислено</small>':'')+'</span>'+
     '<input inputmode="numeric" autocomplete="off" aria-label="Начислено, '+mName(i)+'" id="hd_'+i+'" data-h="due" data-t="'+t.id+'" data-i="'+i+'" value="'+c.due+'">'+
     '<input inputmode="numeric" autocomplete="off" aria-label="Получено, '+mName(i)+'" id="hp_'+i+'" data-h="paid" data-t="'+t.id+'" data-i="'+i+'" value="'+c.paid+'">'+
@@ -653,8 +755,8 @@ function histUpd(t,i){
   r.replaceChild(tmp.firstChild,r.lastChild);
 }
 function histSheet(id){
-  var t=tById(id), e=t.end==null?CUR:Math.min(CUR,t.end), i, h=shHead('История · '+esc(t.n),'0 в «Начислено» — каникулы. Неполный месяц — впишите свою сумму.');
-  h+='<div class="btn-row" style="margin-top:6px"><button class="btn sm" data-act="h-all" data-id="'+id+'">Всё оплачено</button><span id="hClr" style="display:contents"><button class="btn sm danger" data-act="h-clear" data-id="'+id+'">Очистить историю</button></span></div>';
+  var t=tById(id), e=t.end==null?CUR:Math.min(CUR,t.end), i, h=shHead('История · '+esc(t.n),isManager()?'0 в «Начислено» — каникулы. Неполный месяц — впишите свою сумму.':'Начисления и оплаты по месяцам, ₽');
+  if(isManager()) h+='<div class="btn-row" style="margin-top:6px"><button class="btn sm" data-act="h-all" data-id="'+id+'">Всё оплачено</button><span id="hClr" style="display:contents"><button class="btn sm danger" data-act="h-clear" data-id="'+id+'">Очистить историю</button></span></div>';
   h+='<div class="hrow hhead"><span>Месяц</span><span>Начислено</span><span>Получено</span><span></span></div>';
   for(i=e;i>=t.start;i--) h+=histRow(t,i);
   openSheet(h+'<div class="btn-row"><button class="btn pri" data-act="open-t" data-id="'+id+'">Готово</button></div>');
@@ -701,7 +803,7 @@ function todayIso(){var n=new Date();return n.getFullYear()+'-'+('0'+(n.getMonth
 function notifOn(){try{return localStorage.getItem('bh_notif')!=='0'}catch(e){return true}}
 function notices(){
   var dd=new Date().getDate(), iso=todayIso(), o={over:[],soon:[],notes:[]};
-  T.forEach(function(t){
+  if(!isLimited())T.forEach(function(t){
     var pd=t.pday||5, c=rec(t,CUR), old=t.prev+ledDebt(t,CUR-1), left, k;
     if(old>0) o.over.push({t:t,sum:old,txt:'долг за прошлые месяцы'});
     if(c&&c.due>c.paid){ left=c.due-c.paid;
@@ -713,18 +815,57 @@ function notices(){
   o.n=o.over.length+o.soon.length+o.notes.length; return o;
 }
 function notifSheet(){
-  var o=notices(), on=notifOn(), h=shHead('Напоминания','');
+  var o=notices(), on=notifOn(), h=shHead('Задачи и напоминания','');
   var row=function(x){return '<button class="fl-row" data-act="open-t" data-id="'+x.t.id+'"><span class="who"><b>'+esc(x.t.n)+'</b><span>'+x.txt+'</span></span><span class="amt">'+rub(x.sum)+'</span>'+CHEV+'</button>'};
   if(o.over.length){h+='<div class="sec"><div class="lbl" style="color:var(--debt)">Просрочено</div><div class="fl-list">'; o.over.forEach(function(x){h+=row(x)}); h+='</div></div>';}
   if(o.soon.length){h+='<div class="sec"><div class="lbl">Скоро срок оплаты</div><div class="fl-list">'; o.soon.forEach(function(x){h+=row(x)}); h+='</div></div>';}
-  if(!o.over.length&&!o.soon.length) h+='<p class="hint">Просрочек и близких платежей нет</p>';
-  h+='<div class="sec"><div class="lbl">Заметки</div>';
-  var ns=S.notes.slice().sort(function(a,b){return (a.done-b.done)||((a.date||'9')<(b.date||'9')?-1:1)}), iso=todayIso();
-  if(!ns.length) h+='<p class="hint">Заметок пока нет</p>';
-  ns.forEach(function(n){h+='<div class="note'+(n.done?' done':'')+'"><input type="checkbox" id="nt_'+n.id+'" data-note="'+n.id+'"'+(n.done?' checked':'')+' aria-label="Выполнено"><label for="nt_'+n.id+'"><b>'+esc(n.text)+'</b>'+(n.date?'<span'+(!n.done&&n.date<=iso?' style="color:var(--debt)"':'')+'>напомнить '+dLong(n.date)+'</span>':'')+'</label><button class="x sm" data-act="note-del" data-id="'+n.id+'" aria-label="Удалить заметку">×</button></div>'});
-  h+='<div class="field"><label for="ntText">Новая заметка</label><input id="ntText" autocomplete="off" maxlength="140" placeholder="например, продлить договор с Crispy"></div><div class="inline" style="margin-top:8px"><div class="field"><label for="ntDate">Напомнить</label><input id="ntDate" type="date" min="'+iso+'"></div><button class="btn pri" data-act="note-add">Добавить</button></div></div>';
+  if(!isLimited()&&!o.over.length&&!o.soon.length) h+='<p class="hint">Просрочек и близких платежей нет</p>';
+  h+='<div class="sec"><div class="lbl">Задачи</div>';
+  var ns=S.notes.slice().sort(function(a,b){return (a.done-b.done)||((a.date||'9')<(b.date||'9')?-1:1)}),iso=todayIso();
+  if(!ns.length)h+='<p class="hint">Задач пока нет</p>';
+  ns.forEach(function(n){
+    var id=esc(n.id);
+    h+='<div class="note'+(n.done?' done':'')+'">'+(isManager()?'<input type="checkbox" id="nt_'+id+'" data-note="'+id+'"'+(n.done?' checked':'')+' aria-label="Выполнено">':'<span class="note-state" aria-label="'+(n.done?'Выполнено':'Открыто')+'">'+(n.done?'✓':'○')+'</span>')+
+      '<label'+(isManager()?' for="nt_'+id+'"':'')+'><b>'+esc(n.text)+'</b>'+
+      (n.to_manager?'<span>От собственника · управленцу</span>':'')+
+      (n.date?'<span'+(!n.done&&n.date<=iso?' style="color:var(--debt)"':'')+'>Напоминание · '+esc(dLong(n.date))+'</span>':'')+'</label>'+
+      (isManager()?'<button class="x sm" data-act="note-del" data-id="'+id+'" aria-label="Удалить задачу">×</button>':'')+'</div>';
+  });
+  if(isManager()||isOwner()){
+    h+='<div class="field"><label for="ntText">'+(isOwner()?'Задача управленцу':'Новая задача')+'</label><input id="ntText" autocomplete="off" maxlength="2000" placeholder="Например, проверить лифт">'+
+       '<p class="hint">Текст увидят все в «Обзоре». Не указывайте суммы и личные данные.</p></div><div class="inline" style="margin-top:8px"><div class="field"><label for="ntDate">Напомнить</label><input id="ntDate" type="date" min="'+iso+'"></div>'+
+       '<button class="btn pri" data-act="note-add">'+(isOwner()?'Поставить':'Добавить')+'</button></div>';
+  }
+  h+='</div>';
   h+='<label class="check" style="margin-top:14px;border-top:1px solid var(--line)"><input type="checkbox" id="ntOn"'+(on?' checked':'')+'><span>Показывать напоминания на этом устройстве</span></label>';
   openSheet(h);
+}
+function createTask(b){
+  var field=$('ntText'),date=$('ntDate'),tx=field.value.trim();
+  if(!tx){field.focus();return}
+  if(!date.reportValidity())return;
+  if(isManager()){
+    S.notes.push({id:'n'+(++S.seq),text:tx,date:date.value||null,done:false});
+    render();notifSheet();toast('Задача добавлена');return;
+  }
+  if(!isOwner()||b.disabled)return;
+  var generation=accountGeneration;
+  b.disabled=true;
+  rpc('bh_create_task',{p_token:S.token,p_text:tx,p_date:date.value||null}).then(function(r){
+    if(generation!==accountGeneration||!isOwner())return;
+    if(!r.ok){
+      if(r.err==='forbidden'||r.err==='auth')return returnOverview('Доступ изменился');
+      b.disabled=false;toast('Проверьте текст и дату задачи');return;
+    }
+    return loadState().then(function(ok){
+      if(!ok||generation!==accountGeneration||!isOwner())return;
+      if(b.isConnected)notifSheet();
+      toast('Задача поставлена управленцу');
+    });
+  }).catch(function(){
+    if(generation!==accountGeneration)return;
+    b.disabled=false;toast('Нет подтверждения. Проверьте список задач.');
+  });
 }
 
 /* ================= РАСХОДЫ ================= */
@@ -734,24 +875,24 @@ function renderExpenses(){
   var h='<div class="head"><div><h1 class="h1">Расходы</h1></div><div class="mstep"><button class="arr" data-act="em" data-id="-1" aria-label="Предыдущий месяц"'+(m<=MINM?' disabled':'')+'>‹</button><b>'+mName(m)+'</b><button class="arr" data-act="em" data-id="1" aria-label="Следующий месяц"'+(m===CUR?' disabled':'')+'>›</button></div></div><div class="stack">';
   h+='<div class="seg" role="tablist" aria-label="Вид"><button role="tab" data-act="etab" data-id="exp" aria-selected="'+(S.etab==='exp')+'">Расходы · '+fmt(all)+'</button><button role="tab" data-act="etab" data-id="util" aria-selected="'+(S.etab==='util')+'">Коммуналка</button></div>';
   if(S.etab==='exp'){
-    h+='<button class="btn pri wide" data-act="exp-new">Записать расход</button>';
+    if(isManager()) h+='<button class="btn pri wide" data-act="exp-new">Записать расход</button>';
     h+='<div class="chips"><button class="chip" data-act="ecat" data-id="all" aria-pressed="'+(S.ecat==='all')+'">Все<small>'+fmt(all)+'</small></button>';
     CATS.forEach(function(c){if(byCat[c.k])h+='<button class="chip" data-act="ecat" data-id="'+c.k+'" aria-pressed="'+(S.ecat===c.k)+'">'+c.n+'<small>'+fmt(byCat[c.k])+'</small></button>'});
     h+='</div>';
     var show=list.filter(function(e){return S.ecat==='all'||e.cat===S.ecat}).sort(function(a,b){return a.d<b.d?1:a.d>b.d?-1:0});
     h+='<div class="rows">';
     if(!show.length) h+='<div class="empty">Записей нет.</div>';
-    show.forEach(function(e){h+='<div class="row"><button class="rmain" data-act="exp-edit" data-id="'+e.id+'"><span class="tx"><b>'+esc(e.what)+exTag(e.ex)+'</b><span class="s">'+dShort(e.d)+' · '+catName(e.cat)+(e.rec?' · каждый месяц':'')+'</span></span></button><div class="ract"><span class="amt">'+rub(e.sum)+'</span></div></div>'});
+    show.forEach(function(e){h+='<div class="row"><button class="rmain" data-act="'+(isManager()?'exp-edit':'exp-view')+'" data-id="'+e.id+'"><span class="tx"><b>'+esc(e.what)+exTag(e.ex)+'</b><span class="s">'+dShort(e.d)+' · '+catName(e.cat)+(e.rec?' · каждый месяц':'')+'</span></span></button><div class="ract"><span class="amt">'+rub(e.sum)+'</span></div></div>'});
     h+='</div>';
   } else {
     var us=S.utils.filter(function(u){return u.m===m});
-    if(m===CUR) h+='<button class="btn pri wide" data-act="calc">Посчитать счёт</button>';
+    if(isManager()&&m===CUR) h+='<button class="btn pri wide" data-act="calc">Посчитать счёт</button>';
     if(!us.length) h+='<div class="rows"><div class="empty">'+(m===CUR?'Счетов пока нет':'Счетов нет')+'</div></div>';
     us.forEach(function(u){
       var iss=0,got=0; u.rows.forEach(function(x){iss+=x.sum;if(x.paid)got+=x.sum});
       h+='<section class="card"><div class="card-h"><h2>'+esc(u.svc)+exTag(u.ex)+'</h2><span class="side">счёт '+rub(u.total)+'</span></div><p class="hint" style="margin:-6px 0 6px">'+esc(u.how)+' · получено '+fmt(got)+' из '+fmt(iss)+'</p>';
       u.rows.forEach(function(x){var t=tById(x.t);
-        h+='<div class="row"><button class="rmain" data-act="open-t" data-id="'+t.id+'"><span class="tx"><b>'+esc(t.n)+'</b><span class="s">'+t.a+' м²</span></span></button><div class="ract">'+(x.paid?'<button class="pill ok" data-act="upay" data-id="'+u.id+'|'+t.id+'" aria-label="Отменить оплату: '+esc(t.n)+'">✓ '+fmt(x.sum)+'</button>':'<button class="btn pri sm" data-act="upay" data-id="'+u.id+'|'+t.id+'">Получил '+fmt(x.sum)+'</button>')+'</div></div>';
+        h+='<div class="row"><button class="rmain" data-act="open-t" data-id="'+t.id+'"><span class="tx"><b>'+esc(t.n)+'</b><span class="s">'+t.a+' м²</span></span></button><div class="ract">'+(!isManager()?'<span class="pill '+(x.paid?'ok':'debt')+'">'+(x.paid?'✓ ':'К оплате ')+fmt(x.sum)+'</span>':x.paid?'<button class="pill ok" data-act="upay" data-id="'+u.id+'|'+t.id+'" aria-label="Отменить оплату: '+esc(t.n)+'">✓ '+fmt(x.sum)+'</button>':'<button class="btn pri sm" data-act="upay" data-id="'+u.id+'|'+t.id+'">Получил '+fmt(x.sum)+'</button>')+'</div></div>';
       });
       if(u.owner>0) h+='<div class="row"><div class="rmain"><span class="tx"><b>Собственник</b><span class="s">пустующие и общие площади · записано в расходы</span></span></div><div class="ract"><span class="amt">'+rub(u.owner)+'</span></div></div>';
       h+='</section>';
@@ -759,6 +900,16 @@ function renderExpenses(){
   }
   h+='</div>';
   $('view').innerHTML=h;
+}
+function viewExpense(id){
+  if(!isOwner())return;
+  var e=S.expenses.filter(function(x){return x.id===id})[0];
+  if(!e)return;
+  openSheet(shHead('Расход',dLong(e.d))+
+    '<div class="bal"><div class="lbl">'+esc(catName(e.cat))+'</div><div class="big">'+rub(e.sum)+'</div></div>'+
+    '<div class="sec"><div class="lbl">Описание</div><p>'+esc(e.what)+'</p></div>'+
+    '<div class="kv"><span>Повторение</span><b>'+(e.rec?'Каждый месяц':'Разовый расход')+'</b></div>'+
+    '<div class="btn-row"><button class="btn pri" data-act="close">Готово</button></div>');
 }
 function expSheet(id){
   var e=null, m=S.em; if(id) e=S.expenses.filter(function(x){return x.id===id})[0];
@@ -904,89 +1055,217 @@ function renderReport(){
 }
 
 /* ================= сервер: вход, сохранение, пароль на изменения ================= */
+/* В хранилище браузера попадает только базовая сессия. Доступ к приватным
+   данным выдаётся сервером на время и действует в одной вкладке. */
+var roleNames={manager:'Управленец',owner:'Собственник',founder:'Учредитель'};
+var roleDetails={
+  manager:'Полный доступ к учёту, задачам и управлению пользователями.',
+  owner:'Все данные учёта для чтения. Можно ставить задачи управленцу.',
+  founder:'Статусы оплаты и долги без сумм, ставок и финансовых отчётов.'
+};
+var privateToken=null, monotonicEnd=0, lockT=null, overviewData=null;
+var SY={rev:0,last:'',timer:null,busy:false}, accountGeneration=0, loadNumber=0;
+function remaining(){return Math.min(S.unlock-Date.now(),monotonicEnd-performance.now())}
+function isPrivate(){return !!privateToken&&remaining()>0}
+function isManager(){return isPrivate()&&S.role==='manager'}
+function isOwner(){return isPrivate()&&S.role==='owner'}
+function isLimited(){return !isManager()&&!isOwner()}
+function hasStatuses(){return isPrivate()&&S.role==='founder'}
+function canVisit(v){return v==='zdanie'||v==='arendatory'||(!isLimited()&&(v==='raskhody'||v==='otchet'))}
 function rpc(fn,args){
-  if(!CFG.url||!CFG.key) return Promise.reject(new Error('cfg'));
-  return fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)}).then(function(r){if(!r.ok) throw new Error('http '+r.status); return r.json()});
+  if(!CFG.url||!CFG.key)return Promise.reject(new Error('cfg'));
+  var elevated=['bh_load','bh_save','bh_users_list','bh_user_save','bh_user_del','bh_create_task'].indexOf(fn)>=0;
+  if(elevated){
+    if(privateToken&&!isPrivate())return Promise.reject(new Error('expired'));
+    args.p_token=privateToken||S.token;
+  }
+  return fetch(CFG.url+'/rest/v1/rpc/'+fn,{method:'POST',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',keepalive:fn==='bh_logout',headers:{apikey:CFG.key,Authorization:'Bearer '+CFG.key,'Content-Type':'application/json'},body:JSON.stringify(args)}).then(function(r){
+    if(!r.ok)throw new Error('http '+r.status);
+    if(fn==='bh_logout')return;
+    return r.json();
+  });
 }
-var SY={rev:0,last:'',timer:null,busy:false},accountGeneration=0;
-function setSync(t){var e=$('sync'); if(e) e.textContent=t}
-function queueSave(){ if(!S.ready) return; if(JSON.stringify(snapshot())===SY.last) return; clearTimeout(SY.timer); setSync('сохраняю…'); SY.timer=setTimeout(doSave,700); }
+function revoke(t){if(t)rpc('bh_logout',{p_token:t}).catch(function(){})}
+function setSync(t){var e=$('sync');if(e)e.textContent=t}
+function dirty(){return S.ready&&!!SY.rev&&S.role==='manager'&&!!privateToken&&JSON.stringify(snapshot())!==SY.last}
+function queueSave(){
+  if(!isManager()||!dirty())return;
+  clearTimeout(SY.timer);setSync('сохраняю…');
+  SY.timer=setTimeout(doSave,remaining()<6000?0:350);
+}
 function doSave(){
-  if(!S.ready||!S.token||!SY.rev)return;
-  if(SY.busy){SY.timer=setTimeout(doSave,500);return}
-  var snap=snapshot(), js=JSON.stringify(snap); if(js===SY.last){setSync('');return}
-  SY.busy=true; var originAccount=accountGeneration;
+  if(!isManager()||!dirty())return;
+  if(SY.busy){SY.timer=setTimeout(doSave,300);return}
+  var snap=snapshot(),js=JSON.stringify(snap),generation=accountGeneration;
+  SY.busy=true;
   rpc('bh_save',{p_token:S.token,p_rev:SY.rev,p_data:snap}).then(function(r){
-    if(originAccount!==accountGeneration)return;
+    if(generation!==accountGeneration)return;
     SY.busy=false;
-    if(r.ok){SY.rev=r.rev;SY.last=js;setSync(''); if(JSON.stringify(snapshot())!==js) queueSave();}
-    else if(r.err==='conflict'){toast('Данные изменили с другого телефона — обновляю');loadState()}
-    else logout();
-  }).catch(function(){if(originAccount!==accountGeneration)return;SY.busy=false;setSync('нет связи');SY.timer=setTimeout(doSave,5000)});
+    if(r.ok){SY.rev=r.rev;SY.last=js;setSync('');if(dirty())queueSave()}
+    else if(r.err==='conflict'){toast('Данные изменились. Проверьте последнюю правку после обновления.');closeSheet();loadState()}
+    else returnOverview('Изменения не сохранены. Проверьте доступ.');
+  }).catch(function(){
+    if(generation!==accountGeneration)return;
+    SY.busy=false;setSync('нет связи');clearTimeout(SY.timer);SY.timer=setTimeout(doSave,remaining()<6000?1000:5000);
+  });
 }
 function validLedger(r){
   var d=r&&r.data;
   return !!(d&&Number.isSafeInteger(r.rev)&&r.rev>0&&Array.isArray(d.T)&&Array.isArray(d.ZL)
     &&Array.isArray(d.expenses)&&Array.isArray(d.notes)&&Array.isArray(d.utils)&&d.gen&&typeof d.gen==='object');
 }
-function loadState(){
-  var originAccount=accountGeneration; S.loadErr=false;S.emptyLedger=false;
+function validView(r){
+  if(!r||!r.ok||!Object.hasOwn(roleNames,r.role)||r.mode!==(privateToken?'private':'overview'))return false;
+  if(privateToken){
+    if(!isPrivate()||r.role!==S.role||!(r.seconds_left>0))return false;
+    if(r.role!=='founder')return validLedger(r);
+  }
+  var d=r.data;
+  return !!(d&&Number.isSafeInteger(r.rev)&&r.rev>0&&Array.isArray(d.T)&&Array.isArray(d.ZL)&&Array.isArray(d.notes)
+    &&Object.keys(d).every(function(k){return ['T','ZL','notes'].includes(k)})
+    &&d.T.every(function(t){return Object.keys(t).every(function(k){
+      return ['n','id','a'].includes(k)||(privateToken&&['st','utilDebt'].includes(k));
+    })}));
+}
+function putView(r){
+  S.role=r.role;S.canChange=r.can_change_password===true;
+  if(r.phone&&/^[0-9]{10}$/.test(r.phone))S.phone=r.phone;
+  if(!privateToken)overviewData=JSON.stringify(r);
+  applyData(r.data);SY.rev=r.rev;
+  SY.last=isManager()?JSON.stringify(snapshot()):'';
+  // Собственник видит те же начисления, в базу их записывает только управленец.
+  if(!isLimited())ensureMonths();
+  S.ready=true;S.emptyLedger=false;S.loadErr=false;
+}
+function loadState(soft){
+  var generation=accountGeneration,n=++loadNumber,rev=SY.rev;
+  if(!soft){S.loadErr=false;S.emptyLedger=false}
   return rpc('bh_load',{p_token:S.token}).then(function(r){
-    if(originAccount!==accountGeneration)return;
-    if(!r.ok){logout();return}
-    if(r.role) S.role=r.role;
-    S.canChange=r.can_change_password===true;
-    if(r.phone&&/^\d{10}$/.test(r.phone))S.phone=r.phone;
-    // An absent or incomplete response must never overwrite the live accounts.
-    if(!validLedger(r)){
-      clearTimeout(SY.timer); S.ready=false; S.emptyLedger=true; S.loadErr=true; render(); return;
+    if(generation!==accountGeneration||n!==loadNumber)return;
+    if(!r||!r.ok){
+      if(privateToken)returnOverview('Приватный доступ завершён');
+      else logout();
+      return;
     }
-    applyData(r.data);SY.rev=r.rev;SY.last=JSON.stringify(snapshot());
-    ensureMonths(); var first=!S.ready; S.ready=true; render();
-    if(first&&notifOn()){var k=notices().n; if(k) toast(k+' '+plural(k,'напоминание','напоминания','напоминаний')+' — колокольчик сверху');}
-  }).catch(function(){if(originAccount!==accountGeneration)return;S.ready=false;S.loadErr=true;render()});
+    if(!validView(r)){
+      if(privateToken){returnOverview('Не удалось подтвердить доступ');return}
+      clearTimeout(SY.timer);S.ready=false;S.emptyLedger=true;S.loadErr=true;render();return;
+    }
+    if(soft&&(rev!==SY.rev||SY.busy||dirty()||zdrag||!$('sheetWrap').hidden||!$('pwWrap').hidden))return;
+    if(soft&&S.ready&&r.rev===SY.rev&&r.role===S.role&&S.phone===r.phone)return true;
+    var first=!S.ready;
+    putView(r);render();
+    if(first&&!privateToken&&notifOn()){var k=notices().n;if(k)toast(k+' '+plural(k,'напоминание','напоминания','напоминаний')+' · Задачи')}
+    return true;
+  }).catch(function(){
+    if(generation!==accountGeneration||n!==loadNumber||soft)return;
+    if(privateToken){returnOverview('Нет связи. Приватный режим закрыт.');return}
+    S.ready=false;S.loadErr=true;render();
+  });
+}
+function resetScreen(){
+  accountGeneration++;clearTimeout(SY.timer);clearTimeout(lockT);clearTimeout(B.lp);
+  SY={rev:0,last:'',busy:false,timer:null};
+  privateToken=null;S.unlock=monotonicEnd=0;
+  S.ready=S.loadErr=S.emptyLedger=S.edit=false;
+  S.floor=S.sel=S.vsel=S.esel=S.calc=S.form=S.sheetT=zdrag=B.drag=null;
+  S.tf=S.ecat='all';S.tm=S.em=S.rw=CUR;S.rp=6;S.etab='exp';S.users=[];S.view='zdanie';
+  applyData({});lastFocus=null;closeSheet();closePassword();
+  $('toast').hidden=true;$('toast').textContent='';$('who').textContent='';
+  $('view').textContent='';$('lockbar').textContent='';$('lockbar').hidden=true;
+  arClear();AR.colors=true;
+  if(location.hash)history.replaceState(null,'',location.pathname+location.search);
+  window.scrollTo(0,0);
+}
+function returnOverview(message,leaving){
+  var child=privateToken;
+  if(!child)return;
+  var unconfirmed=SY.busy||dirty();
+  resetScreen();revoke(child);
+  if(overviewData)putView(JSON.parse(overviewData));
+  if(leaving)return;
+  render();loadState(S.ready);
+  if(unconfirmed)toast('Последние изменения не подтверждены. Проверьте их после входа.');
+  else if(message)toast(message);
 }
 function logout(){
-  accountGeneration++; SY.busy=false; pwCb=null; var tk=S.token; S.token=null;S.user=null;S.phone=null;S.role=null;S.ready=false;S.unlock=0; clearTimeout(SY.timer);
+  var tk=S.token;overviewData=null;S.token=S.user=S.phone=S.role=null;S.canChange=false;
+  resetScreen();
   try{localStorage.removeItem('bh_tok');localStorage.removeItem('bh_user');localStorage.removeItem('bh_ph')}catch(e){}
-  T=[]; ZL=[]; S.notes=[]; S.users=[]; S.canChange=false; S.expenses=[]; S.utils=[]; S.gen={};
-  S.floor=null;S.sel=null;S.edit=false; S.loadErr=false; SY.last='';SY.rev=0;
-  if(tk) rpc('bh_logout',{p_token:tk}).catch(function(){});
-  $('pwWrap').hidden=true; closeSheet(); render(); window.scrollTo(0,0);
+  revoke(tk);render();
+}
+function expireIfNeeded(){
+  if(privateToken&&!isPrivate()){returnOverview('Время вышло. Включён обзор.');return true}
+  return false;
+}
+function accessTick(){
+  clearTimeout(lockT);
+  if(!privateToken||expireIfNeeded())return;
+  var left=remaining(),seconds=Math.max(0,Math.ceil(left/1000)),clock=$('accessClock');
+  if(clock){
+    clock.textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    clock.classList.toggle('ending',seconds<=60);
+  }
+  lockT=setTimeout(accessTick,Math.min(1000,Math.max(1,left)));
+}
+function lockBar(){
+  var e=$('lockbar');e.hidden=!(S.token&&S.ready);
+  if(e.hidden)return;
+  var active=isPrivate();
+  e.dataset.mode=active?'private':'overview';
+  var icon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">'+
+    (active?'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>':'<path d="M2 12C6 3 18 3 22 12 18 21 6 21 2 12Z"/><circle cx="12" cy="12" r="3"/>')+'</svg>';
+  e.innerHTML='<div class="access-in"><div class="access-label">'+icon+'<b>'+(active?'Приватный режим':'Обзор')+'</b><span class="access-role">'+roleNames[S.role]+'</span></div>'+
+    (active?'<time id="accessClock" role="timer" aria-label="Осталось времени"></time><button data-act="lock">В обзор</button>':'<button data-act="private-open">Приватный режим</button>')+'</div>';
+  accessTick();
+}
+function closePassword(){
+  $('pwWrap').hidden=true;$('pwWrap').textContent='';
+  document.querySelectorAll('.mast,.wrap,#lockbar').forEach(function(el){el.inert=false});
+}
+function askPass(){
+  if(privateToken||!S.ready)return;
+  var options='';
+  for(var i=5;i<=30;i++)options+='<option value="'+i+'"'+(i===10?' selected':'')+'>'+i+' '+plural(i,'минута','минуты','минут')+'</option>';
+  $('pwWrap').innerHTML='<form class="pw gut" id="pwForm" novalidate role="dialog" aria-modal="true" aria-labelledby="pwT">'+
+    '<h3 id="pwT">Приватный режим</h3><p class="access-sub">'+roleNames[S.role]+'</p><p class="hint">'+roleDetails[S.role]+'</p>'+
+    '<div class="field"><label for="pwMinutes">Включить на</label><select id="pwMinutes">'+options+'</select></div>'+
+    '<input autocomplete="username" type="text" hidden readonly value="'+esc(S.phone||'')+'">'+
+    '<div class="field"><label for="pwPass">Пароль для входа</label><input id="pwPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div>'+
+    '<p class="hint">По таймеру или при перезагрузке откроется «Обзор».</p><p class="err" id="pwErr" role="alert" hidden></p>'+
+    '<div class="btn-row"><button class="btn" type="button" data-act="pw-x">Отмена</button><button class="btn pri" type="submit" id="pwBtn">Открыть</button></div></form>';
+  document.querySelectorAll('.mast,.wrap,#lockbar').forEach(function(el){el.inert=true});
+  $('pwWrap').hidden=false;$('pwPass').focus();
+}
+function openPrivate(form){
+  var pw=$('pwPass'),er=$('pwErr'),bt=$('pwBtn'),minutes=Number($('pwMinutes').value);
+  if(privateToken||!S.ready||bt.disabled)return;
+  function fail(msg){er.textContent=msg;er.hidden=false;bt.disabled=false;pw.select()}
+  if(!pw.value)return fail('Введите пароль');
+  if(!Number.isInteger(minutes)||minutes<5||minutes>30)return fail('Выберите от 5 до 30 минут');
+  bt.disabled=true;er.hidden=true;
+  var started=Date.now(),mono=performance.now();
+  rpc('bh_open_private',{p_token:S.token,p_pass:pw.value,p_minutes:minutes}).then(function(r){
+    if(!form.isConnected){if(r&&r.ok)revoke(r.token);return}
+    if(!r||!r.ok){
+      if(r&&r.err==='auth'){logout();return}
+      return fail(r&&r.err==='locked'?'Слишком много попыток. Подождите 15 минут.':'Пароль не подходит');
+    }
+    var ms=Math.min(minutes*60,Number(r.seconds_left))*1000;
+    if(!r.token||!(ms>0)||!Object.hasOwn(roleNames,r.role)){revoke(r.token);return fail('Не удалось подтвердить доступ')}
+    var previous=S.view,floor=S.floor,sel=S.sel;
+    resetScreen();S.view=previous;S.floor=floor;S.sel=sel;
+    S.role=r.role;privateToken=r.token;S.unlock=started+ms;monotonicEnd=mono+ms;
+    render();accessTick();loadState();
+  }).catch(function(){if(form.isConnected)fail('Нет связи с сервером')});
 }
 function phoneDigits(v){var t=String(v), d=t.replace(/\D/g,''); if(/^\s*\+7/.test(t)) d=d.slice(1); else if(d.length!==10&&(d[0]==='7'||d[0]==='8')) d=d.slice(1); return d.slice(0,10)}
 function fmtPhone(v){var d=phoneDigits(v); return '+7 '+d.slice(0,3)+(d.length>3?' '+d.slice(3,6):'')+(d.length>6?' '+d.slice(6,8):'')+(d.length>8?' '+d.slice(8,10):'')}
 function renderLogin(){
   $('view').innerHTML='<div class="ar-entry"><div class="ar-photo" role="img" aria-label="Бахамберг · Главный фасад"></div><section class="card login"><div class="emb big" role="img" aria-label="Эмблема здания"></div><h1 class="h1">Вход</h1><p class="hint">Управление арендой · Бахамберг</p><form id="loginForm" novalidate><div class="field"><label for="lgPhone">Телефон</label><input id="lgPhone" type="tel" inputmode="numeric" autocomplete="tel" value="+7 " placeholder="+7 900 000 00 00" maxlength="16"></div><div class="field"><label for="lgPass">Пароль</label><input id="lgPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div><p class="err" id="lgErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="lgBtn">Войти</button></div></form></section></div>';
 }
-/* пароль на изменения: после ввода правки открыты 10 минут */
-var pwCb=null;
-function askPass(cb){
-  if(!S.phone){toast('Войдите заново, чтобы вносить изменения');logout();return}
-  pwCb=cb; $('pwWrap').innerHTML='<form class="pw gut" id="pwForm" novalidate role="dialog" aria-modal="true" aria-labelledby="pwT"><h3 id="pwT">Введите пароль для внесения изменений</h3><div class="field"><label for="pwPass">Пароль</label><input id="pwPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div><p class="err" id="pwErr" hidden></p><div class="btn-row"><button class="btn" type="button" data-act="pw-x">Отмена</button><button class="btn pri" type="submit" id="pwBtn">Подтвердить</button></div></form>';
-  $('pwWrap').hidden=false; $('pwPass').focus();
-}
-var lockT=null;
-function lockBar(){
-  var e=$('lockbar'); clearTimeout(lockT);
-  if(!S.token||!unlocked()){e.hidden=true;return}
-  var d=new Date(S.unlock); e.innerHTML='<span>Изменения открыты до '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+'</span><button data-act="lock">Закрыть</button>'; e.hidden=false;
-  lockT=setTimeout(lockBar,Math.max(500,S.unlock-Date.now()+200));
-}
 document.addEventListener('submit',function(ev){
-  if(ev.target.id==='pwForm'){
-    ev.preventDefault(); var pw=$('pwPass').value.trim(), er=$('pwErr'), bt=$('pwBtn');
-    if(!pw){er.textContent='Введите пароль';er.hidden=false;return}
-    bt.disabled=true; er.hidden=true;
-    rpc('bh_login',{p_phone:S.phone,p_pass:pw}).then(function(r){
-      if(!r.ok){er.textContent=r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Пароль не подходит';er.hidden=false;bt.disabled=false;$('pwPass').select();return}
-      var old=S.token; S.token=r.token; try{localStorage.setItem('bh_tok',S.token)}catch(e){}
-      if(old&&old!==r.token) setTimeout(function(){rpc('bh_logout',{p_token:old}).catch(function(){})},30000);
-      S.unlock=Date.now()+10*60000; $('pwWrap').hidden=true; $('pwWrap').innerHTML=''; lockBar();
-      var cb=pwCb; pwCb=null; if(cb) cb();
-    }).catch(function(){er.textContent='Нет связи с сервером';er.hidden=false;bt.disabled=false});
-    return;
-  }
+  if(ev.target.id==='pwForm'){ev.preventDefault();openPrivate(ev.target);return}
   if(ev.target.id!=='loginForm') return; ev.preventDefault();
   var d=phoneDigits($('lgPhone').value), pw2=$('lgPass').value.trim(), er2=$('lgErr'), bt2=$('lgBtn');
   var fail=function(m){er2.textContent=m;er2.hidden=false;bt2.disabled=false};
@@ -995,7 +1274,7 @@ document.addEventListener('submit',function(ev){
   bt2.disabled=true; er2.hidden=true;
   rpc('bh_login',{p_phone:d,p_pass:pw2}).then(function(r){
     if(!r.ok){fail(r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Номер или пароль не подходят');return}
-    S.token=r.token; S.phone=d; S.role=r.role||'user'; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
+    S.token=r.token; S.phone=d; S.role=null; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
     try{localStorage.setItem('bh_tok',S.token);localStorage.setItem('bh_user',S.user);localStorage.setItem('bh_ph',d)}catch(e){}
     render(); loadState(); window.scrollTo(0,0);
   }).catch(function(e){fail(e&&e.message==='cfg'?'Сервер не настроен':'Нет связи с сервером. Проверьте интернет')});
@@ -1042,8 +1321,8 @@ function myPasswordSheet(){
     rpc('bh_my_password',{p_token:token,p_current:current,p_new:next}).then(function(r){
       if(token!==S.token)return;
       if(r&&r.ok){
-        form.reset(); S.unlock=0; lockBar(); if(form.isConnected)closeSheet();
-        if(S.edit){S.edit=false; render()}
+        form.reset(); if(form.isConnected)closeSheet();
+        if(privateToken)returnOverview();
         toast('Пароль изменён. Другие устройства отключены.');return;
       }
       var msg={bad:'Текущий пароль не подходит',locked:'Слишком много попыток. Подождите 15 минут.',auth:'Сеанс истёк. Войдите заново.',pass:'Проверьте длину пароля',same:'Выберите другой пароль'};
@@ -1135,7 +1414,7 @@ button{background:#85e6cb;color:#092822;font-weight:650;cursor:pointer;margin-to
   return new Blob([head,base64(bytes),'</div><script>',code,'<\/script></html>'],{type:'text/html;charset=utf-8'});
 }
 function canBackup(){
-  return !!(S.role==='admin'&&S.token&&S.ready&&unlocked());
+  return !!(isManager()&&S.token&&S.ready&&unlocked());
 }
 function backupSheet(){
   if(!canBackup())return;
@@ -1164,7 +1443,7 @@ async function saveBackup(e){
   try{
     const response=await rpc('bh_load',{p_token:S.token});
     if(!form.isConnected)return;
-    if(!canBackup()||!response||!response.ok||response.role!=='admin'){status.textContent=expired;return}
+    if(!canBackup()||!response||!response.ok||response.role!=='manager'||response.mode!=='private'){status.textContent=expired;return}
     if(!validLedger(response)||pending()){status.textContent='Копия не создана. Проверьте состояние учёта и повторите.';return}
     status.textContent='Шифруем копию на устройстве…';
     const creating=backupArchive(response.data,first.value);
@@ -1187,27 +1466,31 @@ async function saveBackup(e){
 }
 
 function usersSheet(){
-  openSheet(shHead('Пользователи','')+'<p class="hint">Загрузка…</p>');
+  if(!isManager())return;
+  var generation=accountGeneration;
+  openSheet(shHead('Пользователи','')+'<p id="loadingUsers" class="hint">Загрузка…</p>');
   rpc('bh_users_list',{p_token:S.token}).then(function(r){
-    if($('sheetWrap').hidden) return;
+    if(generation!==accountGeneration||!isManager()||$('sheetWrap').hidden||!$('loadingUsers'))return;
     if(!r||!r.ok){$('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет доступа</p>';return}
-    S.passwordMin=Number(r.password_min)||0;
+    S.passwordMin=Number(r.password_min)||15;
     S.passwordBytes=Number(r.password_max_bytes)||72;
     S.users=r.users; var h=shHead('Пользователи','')+'<div class="fl-list">';
-    r.users.forEach(function(u){var sub=[]; if(u.name) sub.push(esc(u.name)); if(u.role==='admin') sub.push('управляющий'); if(u.phone===S.phone) sub.push('это вы');
+    r.users.forEach(function(u){var sub=[]; if(u.name) sub.push(esc(u.name)); sub.push(roleNames[u.role]); if(u.phone===S.phone) sub.push('это вы');
       h+='<button class="fl-row" data-act="u-edit" data-id="'+u.phone+'"><span class="who"><b>'+fmtP(u.phone)+'</b><span>'+(sub.join(' · ')||'пользователь')+'</span></span>'+CHEV+'</button>'});
-    h+='</div><div class="btn-row"><button class="btn pri" data-act="u-new">+ Пользователь</button></div>'+(S.role==='admin'?'<div class="btn-row"><button class="btn" type="button" data-act="backup">Резервная копия</button></div>':'');
+    h+='</div><div class="btn-row"><button class="btn pri" data-act="u-new">+ Пользователь</button></div>'+(isManager()?'<div class="btn-row"><button class="btn" type="button" data-act="backup">Резервная копия</button></div>':'');
     $('sheet').innerHTML=h;
-  }).catch(function(){if(!$('sheetWrap').hidden) $('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет связи с сервером</p>'});
+  }).catch(function(){if(generation===accountGeneration&&$('loadingUsers')&&isManager()) $('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет связи с сервером</p>'});
 }
 function userForm(ph){
   var u=ph?(S.users||[]).filter(function(x){return x.phone===ph})[0]:null, me=u&&u.phone===S.phone; S.form={uold:u?u.phone:''};
   var h=shHead(u?'Пользователь':'Новый пользователь','');
   h+='<div class="field"><label for="uName">Имя</label><input id="uName" autocomplete="off" maxlength="40" value="'+(u?esc(u.name||''):'')+'"></div>';
   h+='<div class="field"><label for="uPhone">Телефон</label><input id="uPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="16" value="'+(u?fmtP(u.phone):'+7 ')+'" placeholder="+7 900 000 00 00"></div>';
-  var policy=S.passwordMin?'От '+S.passwordMin+' символов. Можно использовать фразу.':'Сервер пока принимает только 5 цифр.';
+  var policy='От '+S.passwordMin+' символов. Можно использовать фразу.';
   h+='<div class="field"><label for="uPass">'+(u?'Новый пароль':'Пароль')+'</label><input id="uPass" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" aria-describedby="uHint"><p class="hint" id="uHint">'+policy+(u?' Оставьте поле пустым, чтобы сохранить действующий пароль.':'')+'</p></div>';
-  h+='<label class="check" style="border-top:0;margin-top:8px"><input type="checkbox" id="uAdm"'+(u&&u.role==='admin'?' checked':'')+(me?' disabled':'')+'><span>Управляющий — может менять пользователей</span></label>';
+  h+='<div class="field"><label for="uRole">Роль</label><select id="uRole"'+(me?' disabled':'')+'>'+
+    ['founder','owner','manager'].map(function(role){return '<option value="'+role+'"'+((u?u.role:'founder')===role?' selected':'')+'>'+roleNames[role]+'</option>'}).join('')+
+    '</select><p class="hint" id="uRoleHint">'+(me?'Свою роль менять нельзя.':roleDetails[u?u.role:'founder'])+'</p></div>';
   h+='<p class="err" id="uErr" hidden></p><div class="btn-row"><button class="btn" data-act="users">Назад</button><button class="btn pri" data-act="u-save">Сохранить</button></div>';
   if(u&&!me) h+='<div class="btn-row" id="uDel"><button class="btn danger" data-act="u-del" data-id="'+u.phone+'">Удалить пользователя</button></div>';
   openSheet(h);
@@ -1218,12 +1501,12 @@ function saveUser(){
   if(d.length<10){fail('Введите номер полностью');$('uPhone').focus();return}
   if($('uPass').value!==pw){fail('Уберите пробелы в начале и конце пароля');$('uPass').focus();return}
   if(!old||pw){
-    if(S.passwordMin){
-      if(Array.from(pw).length<S.passwordMin){fail('Пароль должен содержать не менее '+S.passwordMin+' символов');$('uPass').focus();return}
-      if(new TextEncoder().encode(pw).length>S.passwordBytes){fail('Пароль слишком длинный. Допустимо до '+S.passwordBytes+' байт в UTF-8.');$('uPass').focus();return}
-    }else if(!/^[0-9]{5}$/.test(pw)){fail('Пока действует прежнее правило. Введите ровно 5 цифр.');$('uPass').focus();return}
+    if(Array.from(pw).length<S.passwordMin){fail('Пароль должен содержать не менее '+S.passwordMin+' символов');$('uPass').focus();return}
+    if(new TextEncoder().encode(pw).length>S.passwordBytes){fail('Пароль слишком длинный. Допустимо до '+S.passwordBytes+' байт в UTF-8.');$('uPass').focus();return}
   }
-  rpc('bh_user_save',{p_token:S.token,p_old:old,p_phone:d,p_pass:pw,p_name:$('uName').value.trim(),p_role:$('uAdm').checked?'admin':'user'}).then(function(r){
+  var generation=accountGeneration;
+  rpc('bh_user_save',{p_token:S.token,p_old:old,p_phone:d,p_pass:pw,p_name:$('uName').value.trim(),p_role:$('uRole').value}).then(function(r){
+    if(generation!==accountGeneration||!isManager()||!er.isConnected)return;
     if(!r||!r.ok){fail(r&&r.err==='exists'?'Такой номер уже есть':r&&r.err==='forbidden'?'Нет доступа':r&&r.err==='pass'?'Проверьте длину пароля. Если правила обновились, заново откройте список пользователей.':'Не удалось сохранить');return}
     if(old&&old===S.phone&&d!==old){S.phone=d;S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);try{localStorage.setItem('bh_ph',d);localStorage.setItem('bh_user',S.user)}catch(e){}}
     toast(old?'Пользователь сохранён':'Пользователь добавлен'); usersSheet();
@@ -1233,13 +1516,17 @@ function saveUser(){
 /* ================= каркас ================= */
 function applyTheme(){try{document.querySelector('meta[name="theme-color"]').content=S.night?'#121f32':'#ffffff';document.documentElement.setAttribute('data-theme',S.night?'dark':'light');localStorage.setItem('bh_night',S.night?'1':'0')}catch(e){}}
 function render(){
+  if(expireIfNeeded())return;
+  if(!canVisit(S.view))S.view='zdanie';
+  document.querySelector('.nav-in').classList.toggle('limited',isLimited());
+  document.querySelectorAll('.nav-b').forEach(function(b){b.hidden=!canVisit(b.dataset.id)});
   var showingBuilding=!!(S.token&&S.ready&&S.view==='zdanie'&&S.floor===null);
   document.body.classList.toggle('ar-home',showingBuilding);
   if(!showingBuilding&&AR.host)arClear();
   var who=$('who');
   if(!S.token){document.body.classList.add('auth'); who.innerHTML='<b>'+mName(CUR)+'</b>учёт аренды'; lockBar(); renderLogin(); return}
   var nn=S.ready&&notifOn()?notices().n:0;
-  who.innerHTML='<span class="who-top">'+arTheme()+accountKey()+(S.role==='admin'?'<button class="bell" data-act="users" aria-label="Пользователи"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 5.2a3 3 0 010 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/></svg></button>':'')+'<button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
+  who.innerHTML='<span class="who-top">'+arTheme()+accountKey()+(isManager()?'<button class="bell" data-act="users" aria-label="Пользователи"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 5.2a3 3 0 010 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/></svg></button>':'')+'<button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
   lockBar();
   if(!S.ready){
     document.body.classList.add('auth');
@@ -1247,12 +1534,12 @@ function render(){
     return;
   }
   document.body.classList.remove('auth');
-  if(S.view==='arendatory') renderTenants(); else if(S.view==='raskhody') renderExpenses(); else if(S.view==='otchet') renderReport(); else if(S.floor!==null) renderFloor(); else renderFacade();
+  if(isLimited()) renderLimited(); else if(S.view==='arendatory') renderTenants(); else if(S.view==='raskhody') renderExpenses(); else if(S.view==='otchet') renderReport(); else if(S.floor!==null) renderFloor(); else renderFacade();
   S.anim=false;
   var bs=document.querySelectorAll('.nav-b'); for(var i=0;i<bs.length;i++) bs[i].setAttribute('aria-current',bs[i].getAttribute('data-id')===S.view?'page':'false');
   queueSave();
 }
-function go(v){ S.view=v; if(v==='zdanie'){S.floor=null;S.sel=null;S.edit=false} render(); window.scrollTo(0,0); try{ if(location.hash!=='#'+v) location.hash=v; }catch(e){} }
+function go(v){ if(!canVisit(v))return; S.view=v; if(v==='zdanie'){S.floor=null;S.sel=null;S.edit=false} render(); window.scrollTo(0,0); try{ if(location.hash!=='#'+v) location.hash=v; }catch(e){} }
 var lastFocus=null;
 function openSheet(html){
   if($('sheetWrap').hidden) lastFocus=document.activeElement;
@@ -1267,21 +1554,36 @@ function shHead(title,sub){return '<div class="sh-h"><div><h3 id="shTitle">'+tit
 var toastT=null;
 function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(function(){t.hidden=true},2800)}
 
-/* действия, которые меняют данные, — только после пароля */
-var PROT=['backup','pay','pay-full','pay-save','debt-pay','debt-wipe-yes','t-save','t-out-yes','edit-on','z-add','z-del-yes','z-vadd','z-vdel','exp-save','exp-del-yes','upay','calc-issue','rc','rc-all','h-ok','h-all','h-clear-yes','u-save','u-del-yes'];
+/* В режиме чтения доступны только просмотр, фильтры и собственный пароль. */
+var COMMON=['nav','close','retry','logout','pw-x','private-open','lock','floor','facade','night','zone','notif','my-password'];
+var READ=['open-t','show-floor','tf','tm','debtors','hist','recon','rc-w','rent-now','expenses-now','new-note','note-add','em','etab','ecat','exp-view','rp'];
+function canAct(a){
+  if(COMMON.includes(a))return true;
+  if(!S.ready)return false;
+  if(isManager())return true;
+  if(isOwner())return READ.includes(a);
+  return a==='tenant-space'||(hasStatuses()&&(a==='tf'||a==='debtors'));
+}
 document.addEventListener('click',function(ev){
+  if(expireIfNeeded())return;
+  if(ev.target===$('pwWrap')){closePassword();return}
   if(ev.target===$('sheetWrap')){closeSheet();return}
   if(Date.now()-B.skip<400&&ev.target.closest&&ev.target.closest('#scene')) return;
   var b=ev.target.closest('[data-act]'); if(!b) return;
   var a=b.getAttribute('data-act'), id=b.getAttribute('data-id'), t, c, amt, q;
-  if(PROT.indexOf(a)>=0&&!unlocked()){askPass(function(){if(document.contains(b)) b.click()});return}
+  if(!canAct(a))return;
   switch(a){
     case 'nav': go(id); break;
     case 'close': closeSheet(); break;
     case 'retry': render(); loadState(); break;
     case 'logout': logout(); break;
-    case 'pw-x': $('pwWrap').hidden=true; $('pwWrap').innerHTML=''; pwCb=null; break;
-    case 'lock': S.unlock=0; lockBar(); if(S.edit){S.edit=false;render()} break;
+    case 'pw-x': closePassword();break;
+    case 'private-open': askPass();break;
+    case 'tenant-space': if(isLimited())limitedSpace(id);break;
+    case 'exp-view': if(isOwner())viewExpense(id);break;
+    case 'lock':
+      if(SY.busy||dirty()){if(!SY.busy)doSave();toast('Дождитесь подтверждения сохранения');break}
+      returnOverview();break;
     case 'floor': if(S.floor===id) break; enterFloor(id); break;
     case 'facade': S.floor=null; S.sel=null; S.edit=false; S.anim=true; render(); break;
     case 'night': S.night=!S.night; applyTheme(); render(); break;
@@ -1350,8 +1652,8 @@ document.addEventListener('click',function(ev){
     case 'u-edit': userForm(id); break;
     case 'u-save': saveUser(); break;
     case 'u-del': $('uDel').innerHTML='<button class="btn danger" data-act="u-del-yes" data-id="'+id+'">Точно удалить?</button><button class="btn" data-act="u-edit" data-id="'+id+'">Отмена</button>'; break;
-    case 'u-del-yes': rpc('bh_user_del',{p_token:S.token,p_phone:id}).then(function(r){toast(r&&r.ok?'Пользователь удалён':'Не удалось удалить'); usersSheet();}).catch(function(){toast('Нет связи с сервером')}); break;
-    case 'note-add': (function(){var tx=$('ntText').value.trim(); if(!tx){$('ntText').focus();return} S.notes.push({id:'n'+(++S.seq),text:tx,date:$('ntDate').value||null,done:false}); render(); notifSheet(); toast('Заметка добавлена');})(); break;
+    case 'u-del-yes': rpc('bh_user_del',{p_token:S.token,p_phone:id}).then(function(r){if(!isManager()||!b.isConnected)return;toast(r&&r.ok?'Пользователь удалён':'Не удалось удалить');usersSheet()}).catch(function(){if(b.isConnected)toast('Нет связи с сервером')}); break;
+    case 'note-add': createTask(b);break;
     case 'note-del': S.notes=S.notes.filter(function(n){return n.id!==id}); render(); notifSheet(); break;
     case 'em': S.em=Math.max(MINM,Math.min(CUR,S.em+parseInt(id,10))); S.ecat='all'; render(); break;
     case 'etab': S.etab=id; render(); break;
@@ -1379,11 +1681,13 @@ document.addEventListener('input',function(ev){
 document.addEventListener('change',function(ev){
   var el=ev.target, run;
   if(el.id==='ntOn'){try{localStorage.setItem('bh_notif',el.checked?'1':'0')}catch(e){} render(); return}
+  if(!isManager())return;
+  if(el.id==='uRole'){$('uRoleHint').textContent=roleDetails[el.value];return}
   if(el.getAttribute&&el.getAttribute('data-note')){var nid=el.getAttribute('data-note'); S.notes.forEach(function(n){if(n.id===nid)n.done=el.checked}); render(); notifSheet(); return}
   if(el.getAttribute&&el.getAttribute('data-h')){
     var tid=el.getAttribute('data-t'), mi=+el.getAttribute('data-i'), fld=el.getAttribute('data-h'), val=Math.max(0,Math.round(num(el.value)));
     run=function(){var t=tById(tid), c=t.led[mi]||(t.led[mi]={due:0,paid:0}); c[fld]=val; render(); histUpd(t,mi);};
-    if(unlocked()) run(); else askPass(run); return;
+    if(isManager())run();return;
   }
   if(el.id==='zTenant'||el.id==='zA'){
     var zid=S.sel, isT=el.id==='zTenant', v=el.value;
@@ -1392,27 +1696,46 @@ document.addEventListener('change',function(ev){
       if(isT){ z.t=v||null; z.a=null; render(); toast(z.t?'Блок закреплён: '+tById(z.t).n:'Блок отмечен свободным'); }
       else { var k=Math.round(num(v)); if(k>0){ if(z.t&&ZL.filter(function(x){return x.t===z.t}).length===1) tById(z.t).a=k; else z.a=k; } render(); }
     };
-    if(unlocked()) run(); else askPass(run); return;
+    if(isManager())run();return;
   }
   if(S.calc&&$('sheet').contains(el)){calcRead();drawCalc();}
 });
 document.addEventListener('keydown',function(ev){
-  if(ev.key==='Escape'&&!$('pwWrap').hidden){$('pwWrap').hidden=true;$('pwWrap').innerHTML='';pwCb=null;return}
+  if(ev.key==='Escape'&&!$('pwWrap').hidden){closePassword();return}
   if(ev.key==='Escape'&&!$('sheetWrap').hidden){closeSheet();return}
   if((ev.key==='Enter'||ev.key===' ')&&ev.target.getAttribute&&ev.target.getAttribute('role')==='button'&&ev.target.tagName!=='BUTTON'){ev.preventDefault();ev.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}
 });
-/* вернулись в приложение — подтянуть изменения с других телефонов */
+/* Ограничение действует и при сне устройства, возврате из кэша и отключении сети. */
+function refreshAccess(){
+  if(expireIfNeeded()||document.visibilityState!=='visible'||!S.ready)return;
+  var n=new Date();
+  if(Math.max(0,(n.getFullYear()-2025)*12+n.getMonth()-7)!==CUR&&!dirty()){location.reload();return}
+  if(!privateToken&&(!$('sheetWrap').hidden||!$('pwWrap').hidden))return;
+  loadState(true);
+}
 document.addEventListener('visibilitychange',function(){
-  if(document.visibilityState!=='visible'||!S.ready||SY.busy||zdrag||!$('sheetWrap').hidden||!$('pwWrap').hidden) return;
-  if(JSON.stringify(snapshot())!==SY.last) return;
-  var n=new Date(); if(Math.max(0,(n.getFullYear()-2025)*12+n.getMonth()-7)!==CUR){location.reload();return}
-  var originAccount=accountGeneration;
-  rpc('bh_load',{p_token:S.token}).then(function(r){ if(originAccount!==accountGeneration)return; if(r&&r.err==='auth'){logout();return} if(r.ok&&validLedger(r)&&r.rev!==SY.rev&&JSON.stringify(snapshot())===SY.last){applyData(r.data);SY.rev=r.rev;SY.last=JSON.stringify(snapshot());ensureMonths();render();} else if(!r.ok) logout(); }).catch(function(){});
+  if(document.visibilityState==='visible'){
+    refreshAccess();document.body.style.visibility='';
+  }else{
+    if(privateToken)document.body.style.visibility='hidden';
+    if(dirty()&&!SY.busy)doSave();
+  }
 });
-var VIEWS=['zdanie','arendatory','raskhody','otchet'];
-function fromHash(){var h=(location.hash||'').replace('#',''); if(VIEWS.indexOf(h)>=0&&S.view!==h){S.view=h; if(h==='zdanie'){S.floor=null;S.sel=null;S.edit=false} render();}}
+window.addEventListener('focus',expireIfNeeded);
+window.addEventListener('pagehide',function(){closePassword();if(privateToken)returnOverview('',true)});
+window.addEventListener('pageshow',function(e){if(e.persisted){render();refreshAccess();document.body.style.visibility=''}});
+window.addEventListener('storage',function(e){
+  if(e.key==='bh_tok'&&S.token&&e.newValue!==S.token)location.reload();
+});
+setInterval(refreshAccess,30000);
+function fromHash(){
+  if(expireIfNeeded())return;
+  var h=location.hash.slice(1);
+  if(!canVisit(h))return;
+  if(S.view!==h){S.view=h;if(h==='zdanie'){S.floor=null;S.sel=null;S.edit=false}render()}
+}
 window.addEventListener('hashchange',fromHash);
-var h0=(location.hash||'').replace('#',''); if(VIEWS.indexOf(h0)>=0) S.view=h0;
+if(canVisit(location.hash.slice(1)))S.view=location.hash.slice(1);
 try{S.token=localStorage.getItem('bh_tok')||null;S.user=localStorage.getItem('bh_user')||null;S.phone=localStorage.getItem('bh_ph')||null;var nv=localStorage.getItem('bh_night');S.night=nv!=null?nv==='1':!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)}catch(e){}
 applyTheme();
 render(); if(S.token) loadState();
