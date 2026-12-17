@@ -845,7 +845,9 @@ function createTask(b){
   if(!tx){field.focus();return}
   if(!date.reportValidity())return;
   if(isManager()){
-    S.notes.push({id:'n'+(++S.seq),text:tx,date:date.value||null,done:false});
+    var item={id:'n'+(++S.seq),text:tx,date:date.value||null,done:false};
+    if(isOwner())item.to_manager=true;
+    S.notes.push(item);
     render();notifSheet();toast('Задача добавлена');return;
   }
   if(!isOwner()||b.disabled)return;
@@ -1059,7 +1061,7 @@ function renderReport(){
    данным выдаётся сервером на время и действует в одной вкладке. */
 var roleNames={manager:'Управленец',owner:'Собственник',founder:'Учредитель'};
 var roleDetails={
-  manager:'Полный доступ к учёту, задачам и управлению пользователями.',
+  manager:'Ведение учёта, работа с задачами и резервные копии.',
   owner:'Все данные учёта для чтения. Можно ставить задачи управленцу.',
   founder:'Статусы оплаты и долги без сумм, ставок и финансовых отчётов.'
 };
@@ -1068,13 +1070,13 @@ var SY={rev:0,last:'',timer:null,busy:false}, accountGeneration=0, loadNumber=0;
 function remaining(){return Math.min(S.unlock-Date.now(),monotonicEnd-performance.now())}
 function isPrivate(){return !!privateToken&&remaining()>0}
 function isManager(){return isPrivate()&&S.role==='manager'}
-function isOwner(){return isPrivate()&&S.role==='owner'}
+function isOwner(){return isPrivate()&&(S.role==='owner'||S.accessRole==='manager_owner')}
 function isLimited(){return !isManager()&&!isOwner()}
 function hasStatuses(){return isPrivate()&&S.role==='founder'}
 function canVisit(v){return v==='zdanie'||v==='arendatory'||(!isLimited()&&(v==='raskhody'||v==='otchet'))}
 function rpc(fn,args){
   if(!CFG.url||!CFG.key)return Promise.reject(new Error('cfg'));
-  var elevated=['bh_load','bh_save','bh_users_list','bh_user_save','bh_user_del','bh_create_task'].indexOf(fn)>=0;
+  var elevated=['bh_load','bh_save','bh_users_list','bh_account_save','bh_account_invite','bh_user_del','bh_create_task'].indexOf(fn)>=0;
   if(elevated){
     if(privateToken&&!isPrivate())return Promise.reject(new Error('expired'));
     args.p_token=privateToken||S.token;
@@ -1128,7 +1130,7 @@ function validView(r){
     })}));
 }
 function putView(r){
-  S.role=r.role;S.canChange=r.can_change_password===true;
+  S.role=r.role;S.isSuper=r.is_super===true;S.accessRole=r.access_role||r.role;S.canChange=r.can_change_password===true;
   if(r.phone&&/^[0-9]{10}$/.test(r.phone))S.phone=r.phone;
   if(!privateToken)overviewData=JSON.stringify(r);
   applyData(r.data);SY.rev=r.rev;
@@ -1152,7 +1154,7 @@ function loadState(soft){
       clearTimeout(SY.timer);S.ready=false;S.emptyLedger=true;S.loadErr=true;render();return;
     }
     if(soft&&(rev!==SY.rev||SY.busy||dirty()||zdrag||!$('sheetWrap').hidden||!$('pwWrap').hidden))return;
-    if(soft&&S.ready&&r.rev===SY.rev&&r.role===S.role&&S.phone===r.phone)return true;
+    if(soft&&S.ready&&r.rev===SY.rev&&r.role===S.role&&(r.access_role||r.role)===S.accessRole&&S.isSuper===(r.is_super===true)&&S.phone===r.phone)return true;
     var first=!S.ready;
     putView(r);render();
     if(first&&!privateToken&&notifOn()){var k=notices().n;if(k)toast(k+' '+plural(k,'напоминание','напоминания','напоминаний')+' · Задачи')}
@@ -1169,7 +1171,7 @@ function resetScreen(){
   privateToken=null;S.unlock=monotonicEnd=0;
   S.ready=S.loadErr=S.emptyLedger=S.edit=false;
   S.floor=S.sel=S.vsel=S.esel=S.calc=S.form=S.sheetT=zdrag=B.drag=null;
-  S.tf=S.ecat='all';S.tm=S.em=S.rw=CUR;S.rp=6;S.etab='exp';S.users=[];S.view='zdanie';
+  S.tf=S.ecat='all';S.tm=S.em=S.rw=CUR;S.rp=6;S.etab='exp';S.users=[];S.isSuper=false;S.accessRole=null;S.view='zdanie';
   applyData({});lastFocus=null;closeSheet();closePassword();
   $('toast').hidden=true;$('toast').textContent='';$('who').textContent='';
   $('view').textContent='';$('lockbar').textContent='';$('lockbar').hidden=true;
@@ -1215,7 +1217,7 @@ function lockBar(){
   e.dataset.mode=active?'private':'overview';
   var icon='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">'+
     (active?'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>':'<path d="M2 12C6 3 18 3 22 12 18 21 6 21 2 12Z"/><circle cx="12" cy="12" r="3"/>')+'</svg>';
-  e.innerHTML='<div class="access-in"><div class="access-label">'+icon+'<b>'+(active?'Приватный режим':'Обзор')+'</b><span class="access-role">'+roleNames[S.role]+'</span></div>'+
+  e.innerHTML='<div class="access-in"><div class="access-label">'+icon+'<b>'+(active?'Приватный режим':'Обзор')+'</b><span class="access-role">'+(S.isSuper?'Суперучётка':roleLabel(S.accessRole))+'</span></div>'+
     (active?'<time id="accessClock" role="timer" aria-label="Осталось времени"></time><button data-act="lock">В обзор</button>':'<button data-act="private-open">Приватный режим</button>')+'</div>';
   accessTick();
 }
@@ -1228,7 +1230,7 @@ function askPass(){
   var options='';
   for(var i=5;i<=30;i++)options+='<option value="'+i+'"'+(i===10?' selected':'')+'>'+i+' '+plural(i,'минута','минуты','минут')+'</option>';
   $('pwWrap').innerHTML='<form class="pw gut" id="pwForm" novalidate role="dialog" aria-modal="true" aria-labelledby="pwT">'+
-    '<h3 id="pwT">Приватный режим</h3><p class="access-sub">'+roleNames[S.role]+'</p><p class="hint">'+roleDetails[S.role]+'</p>'+
+    '<h3 id="pwT">Приватный режим</h3><p class="access-sub">'+(S.isSuper?'Суперучётка · ':'')+roleLabel(S.accessRole)+'</p><p class="hint">'+(S.isSuper?'Управление пользователями и ролями. ':'')+roleDetails[S.role]+'</p>'+
     '<div class="field"><label for="pwMinutes">Включить на</label><select id="pwMinutes">'+options+'</select></div>'+
     '<input autocomplete="username" type="text" hidden readonly value="'+esc(S.phone||'')+'">'+
     '<div class="field"><label for="pwPass">Пароль для входа</label><input id="pwPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div>'+
@@ -1262,9 +1264,60 @@ function openPrivate(form){
 function phoneDigits(v){var t=String(v), d=t.replace(/\D/g,''); if(/^\s*\+7/.test(t)) d=d.slice(1); else if(d.length!==10&&(d[0]==='7'||d[0]==='8')) d=d.slice(1); return d.slice(0,10)}
 function fmtPhone(v){var d=phoneDigits(v); return '+7 '+d.slice(0,3)+(d.length>3?' '+d.slice(3,6):'')+(d.length>6?' '+d.slice(6,8):'')+(d.length>8?' '+d.slice(8,10):'')}
 function renderLogin(){
-  $('view').innerHTML='<div class="ar-entry"><div class="ar-photo" role="img" aria-label="Бахамберг · Главный фасад"></div><section class="card login"><div class="emb big" role="img" aria-label="Эмблема здания"></div><h1 class="h1">Вход</h1><p class="hint">Управление арендой · Бахамберг</p><form id="loginForm" novalidate><div class="field"><label for="lgPhone">Телефон</label><input id="lgPhone" type="tel" inputmode="numeric" autocomplete="tel" value="+7 " placeholder="+7 900 000 00 00" maxlength="16"></div><div class="field"><label for="lgPass">Пароль</label><input id="lgPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div><p class="err" id="lgErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="lgBtn">Войти</button></div></form></section></div>';
+  $('view').innerHTML='<div class="ar-entry"><div class="ar-photo" role="img" aria-label="Бахамберг · Главный фасад"></div><section class="card login"><div class="emb big" role="img" aria-label="Эмблема здания"></div><h1 class="h1">Вход</h1><p class="hint">Управление арендой · Бахамберг</p><form id="loginForm" novalidate><div class="field"><label for="lgPhone">Телефон</label><input id="lgPhone" type="tel" inputmode="numeric" autocomplete="tel" value="+7 " placeholder="+7 900 000 00 00" maxlength="16"></div><div class="field"><label for="lgPass">Пароль</label><input id="lgPass" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false"></div><p class="err" id="lgErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="lgBtn">Войти</button></div></form><button type="button" class="access-link" data-act="activate">Активировать по коду</button></section></div>';
 }
+/* Регистрация по индивидуальному приглашению и восстановление доступа. */
+function activationPage(){
+  if(S.token||($('lgBtn')&&$('lgBtn').disabled))return;
+  var phone=$('lgPhone')?$('lgPhone').value:'+7 ';
+  var login=document.querySelector('.ar-entry .login');
+  if(!login)return;
+  login.innerHTML='<h1 class="h1">Активация по коду</h1><p class="hint">Для первого входа или восстановления доступа. Получите одноразовый код у администратора Бахамберга.</p>'+
+    '<form id="activateForm" novalidate>'+
+    '<div class="field"><label for="acPhone">Телефон</label><input id="acPhone" type="tel" inputmode="tel" autocomplete="username" maxlength="20" value="'+esc(phone)+'"></div>'+
+    '<div class="field"><label for="acCode">Одноразовый код</label><input id="acCode" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="100" placeholder="Вставьте код приглашения"></div>'+
+    '<div class="field"><label for="acPass">Новый пароль</label><input type="password" id="acPass" autocomplete="new-password" aria-describedby="acHelp"><p class="hint" id="acHelp">От 15 символов. Подойдёт фраза из нескольких случайных слов.</p></div>'+
+    '<div class="field"><label for="acAgain">Повторите пароль</label><input type="password" id="acAgain" autocomplete="new-password"></div>'+
+    '<p class="err" role="alert" id="acErr" hidden></p><div class="btn-row"><button class="btn pri" type="submit" id="acBtn">Задать пароль</button></div>'+
+    '<button class="access-link" type="button" data-act="back-login">Вернуться ко входу</button></form>';
+  if(phoneDigits(phone).length===10)$('acCode').focus();else $('acPhone').focus();
+}
+function loginPage(phone){
+  if(S.token)return;
+  if(location.hash==='#activate')history.replaceState(null,'',location.pathname+location.search);
+  renderLogin();
+  $('lgPhone').value=fmtPhone(phone||'');
+  if(phone&&phone.length===10)$('lgPass').focus();else $('lgPhone').focus();
+}
+function activate(form){
+  if(S.token||!form.isConnected||$('acBtn').disabled)return;
+  var phone=phoneDigits($('acPhone').value),code=$('acCode').value.trim(),pass=$('acPass').value;
+  function wait(v){form.querySelectorAll('button,input').forEach(function(el){el.disabled=v})}
+  function error(msg,id){
+    if(!form.isConnected)return;
+    wait(false);$('acErr').textContent=msg;$('acErr').hidden=false;
+    if(id)$(id).focus();
+  }
+  if(phone.length!==10)return error('Введите номер полностью','acPhone');
+  if(!code)return error('Введите код приглашения','acCode');
+  if(pass!==pass.trim())return error('Уберите пробелы в начале и конце пароля','acPass');
+  if(Array.from(pass).length<15)return error('Минимум 15 символов','acPass');
+  if(new TextEncoder().encode(pass).length>72)return error('Пароль слишком длинный. Максимум 72 байта в UTF-8.','acPass');
+  if(pass===code)return error('Придумайте отдельный пароль','acPass');
+  if(pass!==$('acAgain').value)return error('Пароли не совпадают','acAgain');
+  $('acErr').hidden=true;wait(true);
+  rpc('bh_activate',{p_phone:phone,p_code:code,p_pass:pass}).then(function(r){
+    if(!form.isConnected||S.token)return;
+    if(!r||!r.ok){
+      if(r&&r.err==='pass')return error('Проверьте новый пароль','acPass');
+      return error('Проверьте номер и код. Код мог истечь или уже использован.','acCode');
+    }
+    form.reset();loginPage(phone);toast('Пароль установлен. Войдите с новым паролем.');
+  }).catch(function(){error('Не удалось подтвердить активацию. Проверьте связь и попробуйте войти.')});
+}
+
 document.addEventListener('submit',function(ev){
+  if(ev.target.id==='activateForm'){ev.preventDefault();activate(ev.target);return}
   if(ev.target.id==='pwForm'){ev.preventDefault();openPrivate(ev.target);return}
   if(ev.target.id!=='loginForm') return; ev.preventDefault();
   var d=phoneDigits($('lgPhone').value), pw2=$('lgPass').value.trim(), er2=$('lgErr'), bt2=$('lgBtn');
@@ -1274,13 +1327,14 @@ document.addEventListener('submit',function(ev){
   bt2.disabled=true; er2.hidden=true;
   rpc('bh_login',{p_phone:d,p_pass:pw2}).then(function(r){
     if(!r.ok){fail(r.err==='locked'?'Слишком много попыток. Подождите 15 минут':'Номер или пароль не подходят');return}
+    if(location.hash==='#activate')history.replaceState(null,'',location.pathname+location.search);
     S.token=r.token; S.phone=d; S.role=null; S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);
     try{localStorage.setItem('bh_tok',S.token);localStorage.setItem('bh_user',S.user);localStorage.setItem('bh_ph',d)}catch(e){}
     render(); loadState(); window.scrollTo(0,0);
   }).catch(function(e){fail(e&&e.message==='cfg'?'Сервер не настроен':'Нет связи с сервером. Проверьте интернет')});
 });
 
-/* ================= пользователи (только управляющий) ================= */
+/* ================= личный пароль и резервные копии ================= */
 function fmtP(d){return '+7 '+d.slice(0,3)+' '+d.slice(3,6)+' '+d.slice(6,8)+' '+d.slice(8)}
 /* Each signed-in person can change a password without sharing it with the manager. */
 function accountKey(){
@@ -1423,7 +1477,7 @@ function backupSheet(){
     '<p class="hint" id="bkInfo">В копии будут последние сохранённые данные учёта без учётных записей. Придумайте отдельную фразу от 15 символов. Сохраните её отдельно от файла. Восстановить забытый пароль невозможно.</p>'+
     '<form id="bkForm"><div class="field"><label for="bkPass">Пароль копии</label><input id="bkPass" type="password" required autocomplete="new-password" aria-describedby="bkInfo" data-autofocus></div>'+
     '<div class="field"><label for="bkAgain">Повторите пароль</label><input id="bkAgain" type="password" required autocomplete="new-password"></div>'+
-    '<div class="btn-row"><button class="btn" type="button" data-act="users">Назад</button><button class="btn pri" type="submit" id="bkPrepare">Подготовить копию</button></div></form>'+
+    '<div class="btn-row"><button class="btn" type="button" data-act="'+(isSuper()?'users':'close')+'">Назад</button><button class="btn pri" type="submit" id="bkPrepare">Подготовить копию</button></div></form>'+
     '<p class="hint" id="bkStatus" role="status"></p><div class="btn-row"><button id="bkDownload" hidden class="btn pri" type="button">Скачать копию</button></div>');
   $('bkForm').onsubmit=saveBackup;
 }
@@ -1465,52 +1519,141 @@ async function saveBackup(e){
   }
 }
 
+/* Раздача доступа отделена от разрешения вести учёт. */
+function isSuper(){return isPrivate()&&S.ready&&S.isSuper===true}
+function roleLabel(role){
+  return role==='manager_owner'?'Собственник и управленец':roleNames[role]||roleNames.founder;
+}
+function adminButton(){
+  if(isSuper())return '<button class="bell role-control" data-act="users" aria-label="Пользователи и роли" title="Пользователи и роли"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2M16 5.2a3 3 0 010 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/></svg></button>';
+  if(canBackup())return '<button class="bell" data-act="backup" aria-label="Резервная копия" title="Резервная копия"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></button>';
+  return '';
+}
+function accountRow(u){
+  var chip=u.is_super?'<small class="account-chip">Суперучётка</small>':'';
+  if(u.pending)chip+='<small class="account-chip waiting">Ожидает входа</small>';
+  var name=u.name?esc(u.name):esc(fmtP(u.phone));
+  return '<button type="button" class="fl-row user-row" data-act="u-edit" data-id="'+esc(u.phone)+'">'+
+    '<span class="who"><b>'+name+(u.phone===S.phone?' · вы':'')+'</b>'+
+    (u.name?'<span>'+esc(fmtP(u.phone))+'</span>':'')+
+    '<span class="account-role">'+roleLabel(u.role)+'</span></span>'+chip+CHEV+'</button>';
+}
 function usersSheet(){
-  if(!isManager())return;
-  var generation=accountGeneration;
-  openSheet(shHead('Пользователи','')+'<p id="loadingUsers" class="hint">Загрузка…</p>');
+  if(!isSuper())return;
+  var generation=accountGeneration,title=shHead('Пользователи и роли','');
+  openSheet(title+'<p id="loadingUsers" class="hint">Загрузка…</p>');
+  var marker=$('loadingUsers');
+  function current(){return marker.isConnected&&generation===accountGeneration&&isSuper()}
   rpc('bh_users_list',{p_token:S.token}).then(function(r){
-    if(generation!==accountGeneration||!isManager()||$('sheetWrap').hidden||!$('loadingUsers'))return;
-    if(!r||!r.ok){$('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет доступа</p>';return}
-    S.passwordMin=Number(r.password_min)||15;
-    S.passwordBytes=Number(r.password_max_bytes)||72;
-    S.users=r.users; var h=shHead('Пользователи','')+'<div class="fl-list">';
-    r.users.forEach(function(u){var sub=[]; if(u.name) sub.push(esc(u.name)); sub.push(roleNames[u.role]); if(u.phone===S.phone) sub.push('это вы');
-      h+='<button class="fl-row" data-act="u-edit" data-id="'+u.phone+'"><span class="who"><b>'+fmtP(u.phone)+'</b><span>'+(sub.join(' · ')||'пользователь')+'</span></span>'+CHEV+'</button>'});
-    h+='</div><div class="btn-row"><button class="btn pri" data-act="u-new">+ Пользователь</button></div>'+(isManager()?'<div class="btn-row"><button class="btn" type="button" data-act="backup">Резервная копия</button></div>':'');
-    $('sheet').innerHTML=h;
-  }).catch(function(){if(generation===accountGeneration&&$('loadingUsers')&&isManager()) $('sheet').innerHTML=shHead('Пользователи','')+'<p class="err">Нет связи с сервером</p>'});
+    if(!current())return;
+    if(!r||!r.ok){returnOverview('Проверьте доступ к управлению пользователями');return}
+    S.users=r.users;
+    var users=r.users.slice().sort(function(a,b){return Number(b.is_super)-Number(a.is_super)||a.phone.localeCompare(b.phone)});
+    var h=title+'<p class="hint">У каждого есть права учредителя. Откройте карточку, чтобы добавить или снять другие права.</p>'+
+      '<div class="btn-row"><button class="btn pri" data-act="u-new">Добавить пользователя</button></div>'+
+      '<div class="fl-list user-list">'+users.map(accountRow).join('')+'</div>';
+    if(canBackup())h+='<div class="btn-row"><button class="btn" type="button" data-act="backup">Резервная копия</button></div>';
+    openSheet(h);
+  }).catch(function(){if(current())openSheet(title+'<p class="err">Нет связи с сервером</p><button class="btn" data-act="users">Повторить</button>')});
+}
+function roleOption(id,name,details,on,base){
+  return '<label class="grant-option" for="'+id+'"><input type="checkbox" id="'+id+'"'+(on?' checked':'')+(base?' disabled':'')+'><span><b>'+name+(base?' · всегда':'')+'</b><small>'+details+'</small></span></label>';
 }
 function userForm(ph){
-  var u=ph?(S.users||[]).filter(function(x){return x.phone===ph})[0]:null, me=u&&u.phone===S.phone; S.form={uold:u?u.phone:''};
-  var h=shHead(u?'Пользователь':'Новый пользователь','');
-  h+='<div class="field"><label for="uName">Имя</label><input id="uName" autocomplete="off" maxlength="40" value="'+(u?esc(u.name||''):'')+'"></div>';
-  h+='<div class="field"><label for="uPhone">Телефон</label><input id="uPhone" type="tel" inputmode="numeric" autocomplete="off" maxlength="16" value="'+(u?fmtP(u.phone):'+7 ')+'" placeholder="+7 900 000 00 00"></div>';
-  var policy='От '+S.passwordMin+' символов. Можно использовать фразу.';
-  h+='<div class="field"><label for="uPass">'+(u?'Новый пароль':'Пароль')+'</label><input id="uPass" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" aria-describedby="uHint"><p class="hint" id="uHint">'+policy+(u?' Оставьте поле пустым, чтобы сохранить действующий пароль.':'')+'</p></div>';
-  h+='<div class="field"><label for="uRole">Роль</label><select id="uRole"'+(me?' disabled':'')+'>'+
-    ['founder','owner','manager'].map(function(role){return '<option value="'+role+'"'+((u?u.role:'founder')===role?' selected':'')+'>'+roleNames[role]+'</option>'}).join('')+
-    '</select><p class="hint" id="uRoleHint">'+(me?'Свою роль менять нельзя.':roleDetails[u?u.role:'founder'])+'</p></div>';
-  h+='<p class="err" id="uErr" hidden></p><div class="btn-row"><button class="btn" data-act="users">Назад</button><button class="btn pri" data-act="u-save">Сохранить</button></div>';
-  if(u&&!me) h+='<div class="btn-row" id="uDel"><button class="btn danger" data-act="u-del" data-id="'+u.phone+'">Удалить пользователя</button></div>';
+  if(!isSuper())return;
+  var u=ph?(S.users||[]).find(function(x){return x.phone===ph}):null;
+  if(ph&&!u)return;
+  var me=!!(u&&u.is_super),role=u?u.role:'founder';
+  S.form={uold:ph||'',own:me,role:role};
+  var h=shHead(u?(me?'Мои права':'Права пользователя'):'Новый пользователь','');
+  if(me)h+='<p class="grant-info">Только вы управляете пользователями. Эти права сохранятся при любом выборе ролей.</p>';
+  h+='<div class="field"><label for="uName">Имя</label><input id="uName" placeholder="По желанию" autocomplete="off" maxlength="80" value="'+esc(u&&u.name||'')+'"></div>'+
+    '<div class="field"><label for="uPhone">Телефон</label><input id="uPhone" type="tel" inputmode="tel" autocomplete="off" maxlength="20" value="'+(u?esc(fmtP(u.phone)):'+7 ')+'"'+(me?' readonly':'')+'></div>'+
+    '<fieldset class="grant-options"><legend>Доступ в приватном режиме</legend>'+
+    roleOption('uFounder','Учредитель','Арендаторы и статусы оплаты без сумм.',true,true)+
+    roleOption('uOwner','Собственник','Просмотр финансов и постановка задач управленцу.',role==='owner'||role==='manager_owner')+
+    roleOption('uManager','Управленец','Полный учёт, изменение и удаление записей, резервные копии.',role==='manager'||role==='manager_owner')+
+    '</fieldset><p class="hint" id="uSummary" aria-live="polite"></p>'+
+    '<p class="err" id="uErr" role="alert" hidden></p><div class="btn-row"><button class="btn" data-act="users">Назад</button><button class="btn pri" data-act="u-save">'+(u?'Сохранить':'Создать')+'</button></div>';
+  if(u&&!me)h+='<div class="user-tools"><button class="access-link" data-act="u-invite" data-id="'+esc(ph)+'">'+(u.pending?'Выпустить новый код':'Восстановить доступ')+'</button>'+
+    '<button class="access-link red-link" data-act="u-del" data-id="'+esc(ph)+'">Удалить пользователя</button></div>';
+  openSheet(h);roleSummary();
+}
+function selectedRole(){
+  var owner=$('uOwner').checked,manager=$('uManager').checked;
+  return manager?(owner?'manager_owner':'manager'):(owner?'owner':'founder');
+}
+function roleSummary(){
+  if(!$('uSummary')||!S.form||!isSuper())return;
+  var switched=S.form.uold&&phoneDigits($('uPhone').value)!==S.form.uold;
+  var text='Итоговые права — '+roleLabel(selectedRole()).toLowerCase()+'. ';
+  if(!S.form.uold)text+='После создания получите одноразовый код.';
+  else if(switched)text+='При смене номера старый доступ закроется. Для нового номера получите код.';
+  else if(S.form.role!==selectedRole())text+=S.form.own?'После сохранения откроется «Обзор».':'Текущий приватный доступ пользователя завершится.';
+  $('uSummary').textContent=text;
+}
+function accountAction(fn,args,onSuccess){
+  if(!isSuper()||!$('uErr')||$('sheet').querySelector('[data-busy]'))return;
+  var err=$('uErr'),generation=accountGeneration;
+  var controls=Array.from($('sheet').querySelectorAll('button:enabled,input:enabled'));
+  function current(){return generation===accountGeneration&&isSuper()&&err.isConnected}
+  function finish(msg){
+    controls.forEach(function(b){b.disabled=false});err.removeAttribute('data-busy');
+    if(msg){err.textContent=msg;err.hidden=false}
+  }
+  err.hidden=true;err.dataset.busy='true';controls.forEach(function(b){b.disabled=true});
+  rpc(fn,Object.assign({p_token:S.token},args)).then(function(r){
+    if(!current())return;
+    if(!r||!r.ok){
+      var errors={exists:'Этот номер уже используется.',phone:'Проверьте номер телефона.',name:'Сократите имя до 80 символов.',self:'Номер суперучётки защищён.',notfound:'Пользователь не найден. Обновите список.',role:'Проверьте выбранные роли.'};
+      if(r&&(r.err==='forbidden'||r.err==='auth')){returnOverview('Доступ завершён');return}
+      finish(errors[r&&r.err]||'Изменения не подтверждены. Обновите список.');return;
+    }
+    finish();onSuccess(r);
+  }).catch(function(){if(current())finish('Нет подтверждения. Проверьте связь и обновите список.')});
+}
+function showInvitation(r){
+  if(!isSuper()||!r.code)return;
+  var h=shHead('Одноразовый код',esc(fmtP(r.phone)))+
+    '<p class="hint">Передайте код лично владельцу номера. Он действует 72 часа и показывается только сейчас.</p>'+
+    '<div class="field"><label for="inviteCode">Код доступа</label><input class="invite-code" id="inviteCode" readonly autocomplete="off" spellcheck="false" value="'+esc(r.code)+'"></div>'+
+    '<div class="btn-row"><button class="btn pri" data-act="u-copy">Скопировать код</button></div>'+
+    '<p class="grant-info">На экране входа выберите «Активировать по коду», введите телефон и код, затем задайте свой пароль.</p>'+
+    '<div class="btn-row"><button class="btn" data-act="users">К списку пользователей</button></div>';
   openSheet(h);
 }
-function saveUser(){
-  var d=phoneDigits($('uPhone').value), pw=$('uPass').value.trim(), er=$('uErr'), old=S.form.uold;
-  var fail=function(m){er.textContent=m;er.hidden=false};
-  if(d.length<10){fail('Введите номер полностью');$('uPhone').focus();return}
-  if($('uPass').value!==pw){fail('Уберите пробелы в начале и конце пароля');$('uPass').focus();return}
-  if(!old||pw){
-    if(Array.from(pw).length<S.passwordMin){fail('Пароль должен содержать не менее '+S.passwordMin+' символов');$('uPass').focus();return}
-    if(new TextEncoder().encode(pw).length>S.passwordBytes){fail('Пароль слишком длинный. Допустимо до '+S.passwordBytes+' байт в UTF-8.');$('uPass').focus();return}
+function copyInvitation(){
+  var field=$('inviteCode');if(!isSuper()||!field)return;
+  function manual(){if(field.isConnected){field.focus();field.select();toast('Код выделен. Скопируйте его вручную.')}}
+  if(!navigator.clipboard){manual();return}
+  navigator.clipboard.writeText(field.value).then(function(){if(field.isConnected)toast('Код скопирован')}).catch(manual);
+}
+function saveUser(confirmed){
+  if(!isSuper()||!$('uPhone')||!S.form)return;
+  var d=phoneDigits($('uPhone').value),old=S.form.uold,role=selectedRole(),me=S.form.own,changed=S.form.role!==role;
+  function fail(msg){$('uErr').textContent=msg;$('uErr').hidden=false}
+  if(d.length!==10){fail('Введите номер полностью');$('uPhone').focus();return}
+  if(me&&changed&&(dirty()||SY.busy)){fail('Дождитесь сохранения последних изменений учёта.');return}
+  if(old&&old!==d&&confirmed!==d){
+    var e=$('uErr');e.hidden=false;e.innerHTML='Старый номер потеряет доступ. Подтвердите замену на '+esc(fmtP(d))+
+      '.<div class="btn-row"><button class="btn danger" data-act="u-confirm-phone" data-id="'+esc(d)+'">Сменить номер</button></div>';return;
   }
-  var generation=accountGeneration;
-  rpc('bh_user_save',{p_token:S.token,p_old:old,p_phone:d,p_pass:pw,p_name:$('uName').value.trim(),p_role:$('uRole').value}).then(function(r){
-    if(generation!==accountGeneration||!isManager()||!er.isConnected)return;
-    if(!r||!r.ok){fail(r&&r.err==='exists'?'Такой номер уже есть':r&&r.err==='forbidden'?'Нет доступа':r&&r.err==='pass'?'Проверьте длину пароля. Если правила обновились, заново откройте список пользователей.':'Не удалось сохранить');return}
-    if(old&&old===S.phone&&d!==old){S.phone=d;S.user='+7 '+d.slice(0,3)+' ··· ·· '+d.slice(8);try{localStorage.setItem('bh_ph',d);localStorage.setItem('bh_user',S.user)}catch(e){}}
-    toast(old?'Пользователь сохранён':'Пользователь добавлен'); usersSheet();
-  }).catch(function(){fail('Нет связи с сервером')});
+  accountAction('bh_account_save',{p_old:old,p_phone:d,p_name:$('uName').value.trim(),p_role:role},function(r){
+    if(me&&changed){returnOverview('Права сохранены. Откройте приватный режим заново.');return}
+    if(r.code){showInvitation(r);return}
+    usersSheet();toast('Права сохранены');
+  });
+}
+function confirmAccount(ph,remove){
+  if(!isSuper())return;
+  var u=(S.users||[]).find(function(x){return x.phone===ph});
+  if(!u||u.is_super)return;
+  var h=shHead(remove?'Удалить пользователя?':'Создать новый код?',esc(fmtP(ph)))+
+    '<p class="hint">'+(remove?'Все сеансы пользователя закроются. Записи учёта и история сохранятся.':
+    'Прежний код перестанет действовать. '+(u.pending?'Передайте новый код лично владельцу номера.':'Текущий пароль останется действующим до активации нового кода. После неё все сеансы пользователя завершатся.'))+'</p>'+
+    '<p class="err" role="alert" id="uErr" hidden></p><div class="btn-row"><button class="btn" data-act="u-edit" data-id="'+esc(ph)+'">Отмена</button>'+
+    '<button class="btn '+(remove?'danger':'pri')+'" data-act="'+(remove?'u-del-yes':'u-invite-yes')+'" data-id="'+esc(ph)+'">'+(remove?'Удалить':'Создать код')+'</button></div>';
+  openSheet(h);
 }
 
 /* ================= каркас ================= */
@@ -1526,7 +1669,7 @@ function render(){
   var who=$('who');
   if(!S.token){document.body.classList.add('auth'); who.innerHTML='<b>'+mName(CUR)+'</b>учёт аренды'; lockBar(); renderLogin(); return}
   var nn=S.ready&&notifOn()?notices().n:0;
-  who.innerHTML='<span class="who-top">'+arTheme()+accountKey()+(isManager()?'<button class="bell" data-act="users" aria-label="Пользователи"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><path d="M16 5.2a3 3 0 010 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/></svg></button>':'')+'<button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
+  who.innerHTML='<span class="who-top">'+arTheme()+accountKey()+adminButton()+'<button class="bell" data-act="notif" aria-label="Напоминания'+(nn?': '+nn:'')+'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 004 0"/></svg>'+(nn?'<i>'+nn+'</i>':'')+'</button><b>'+mName(CUR)+'</b></span><span class="sync" id="sync"></span><button class="out" data-act="logout">Выйти</button>';
   lockBar();
   if(!S.ready){
     document.body.classList.add('auth');
@@ -1558,6 +1701,9 @@ function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTi
 var COMMON=['nav','close','retry','logout','pw-x','private-open','lock','floor','facade','night','zone','notif','my-password'];
 var READ=['open-t','show-floor','tf','tm','debtors','hist','recon','rc-w','rent-now','expenses-now','new-note','note-add','em','etab','ecat','exp-view','rp'];
 function canAct(a){
+  if(a==='activate'||a==='back-login')return !S.token;
+  if(a==='users'||a.indexOf('u-')===0)return isSuper();
+  if(a==='backup')return canBackup();
   if(COMMON.includes(a))return true;
   if(!S.ready)return false;
   if(isManager())return true;
@@ -1575,6 +1721,8 @@ document.addEventListener('click',function(ev){
   switch(a){
     case 'nav': go(id); break;
     case 'close': closeSheet(); break;
+    case 'activate': activationPage();break;
+    case 'back-login': loginPage(phoneDigits($('acPhone').value));break;
     case 'retry': render(); loadState(); break;
     case 'logout': logout(); break;
     case 'pw-x': closePassword();break;
@@ -1651,8 +1799,12 @@ document.addEventListener('click',function(ev){
     case 'u-new': userForm(null); break;
     case 'u-edit': userForm(id); break;
     case 'u-save': saveUser(); break;
-    case 'u-del': $('uDel').innerHTML='<button class="btn danger" data-act="u-del-yes" data-id="'+id+'">Точно удалить?</button><button class="btn" data-act="u-edit" data-id="'+id+'">Отмена</button>'; break;
-    case 'u-del-yes': rpc('bh_user_del',{p_token:S.token,p_phone:id}).then(function(r){if(!isManager()||!b.isConnected)return;toast(r&&r.ok?'Пользователь удалён':'Не удалось удалить');usersSheet()}).catch(function(){if(b.isConnected)toast('Нет связи с сервером')}); break;
+    case 'u-confirm-phone': saveUser(id);break;
+    case 'u-del': confirmAccount(id,true);break;
+    case 'u-invite': confirmAccount(id,false);break;
+    case 'u-invite-yes': accountAction('bh_account_invite',{p_phone:id},showInvitation);break;
+    case 'u-copy': copyInvitation();break;
+    case 'u-del-yes': accountAction('bh_user_del',{p_phone:id},function(){usersSheet();toast('Пользователь удалён')});break;
     case 'note-add': createTask(b);break;
     case 'note-del': S.notes=S.notes.filter(function(n){return n.id!==id}); render(); notifSheet(); break;
     case 'em': S.em=Math.max(MINM,Math.min(CUR,S.em+parseInt(id,10))); S.ecat='all'; render(); break;
@@ -1675,14 +1827,18 @@ document.addEventListener('click',function(ev){
 function capShow(ev){var el=ev.target.closest&&ev.target.closest('[data-cap]'); if(!el) return; var o=$(el.getAttribute('data-cap-for')); if(o) o.textContent=el.getAttribute('data-cap');}
 document.addEventListener('mouseover',capShow); document.addEventListener('focusin',capShow); document.addEventListener('click',capShow);
 document.addEventListener('input',function(ev){
-  if(ev.target.id==='lgPhone'||ev.target.id==='uPhone'){ev.target.value=fmtPhone(ev.target.value);return}
+  if(['lgPhone','acPhone','uPhone'].includes(ev.target.id)){
+    ev.target.value=fmtPhone(ev.target.value);
+    if(ev.target.id==='uPhone')roleSummary();
+    return;
+  }
   if(S.calc&&$('sheet').contains(ev.target)){calcRead();drawCalc();}
 });
 document.addEventListener('change',function(ev){
   var el=ev.target, run;
   if(el.id==='ntOn'){try{localStorage.setItem('bh_notif',el.checked?'1':'0')}catch(e){} render(); return}
+  if(el.id==='uOwner'||el.id==='uManager'){roleSummary();return}
   if(!isManager())return;
-  if(el.id==='uRole'){$('uRoleHint').textContent=roleDetails[el.value];return}
   if(el.getAttribute&&el.getAttribute('data-note')){var nid=el.getAttribute('data-note'); S.notes.forEach(function(n){if(n.id===nid)n.done=el.checked}); render(); notifSheet(); return}
   if(el.getAttribute&&el.getAttribute('data-h')){
     var tid=el.getAttribute('data-t'), mi=+el.getAttribute('data-i'), fld=el.getAttribute('data-h'), val=Math.max(0,Math.round(num(el.value)));
@@ -1738,5 +1894,7 @@ window.addEventListener('hashchange',fromHash);
 if(canVisit(location.hash.slice(1)))S.view=location.hash.slice(1);
 try{S.token=localStorage.getItem('bh_tok')||null;S.user=localStorage.getItem('bh_user')||null;S.phone=localStorage.getItem('bh_ph')||null;var nv=localStorage.getItem('bh_night');S.night=nv!=null?nv==='1':!!(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)}catch(e){}
 applyTheme();
-render(); if(S.token) loadState();
+render();
+if(S.token)loadState();
+else if(location.hash==='#activate')activationPage();
 })();
