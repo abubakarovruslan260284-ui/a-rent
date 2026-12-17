@@ -28,7 +28,7 @@ var CATS=[
  {k:'other',n:'Прочее',h:''}
 ];
 var S={view:'zdanie',floor:null,sel:null,edit:false,night:false,vsel:null,esel:null,user:null,phone:null,token:null,ready:false,loadErr:false,unlock:0,
- tf:'all',tm:CUR,em:CUR,rw:CUR,etab:'exp',ecat:'all',rp:6,seq:100,calc:null,form:null,sheetT:null,utils:[],expenses:[],notes:[],gen:{}};
+ tf:'all',tm:CUR,em:CUR,rw:CUR,etab:'exp',ecat:'all',rp:6,reportEnd:CUR,seq:100,calc:null,form:null,sheetT:null,utils:[],expenses:[],notes:[],gen:{}};
 function rectPts(x,y,w,h){return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]}
 function snapshot(){return {v:2,T:T,ZL:ZL,utils:S.utils,expenses:S.expenses,notes:S.notes,gen:S.gen,seq:S.seq}}
 function applyData(d){
@@ -1009,39 +1009,41 @@ function calcIssue(){
 function capRent(i){var p=planM(i),f=factM(i);return mName(i)+': получено '+fmt(f)+' из '+fmt(p)+' ₽ · '+(p?Math.round(f/p*100):0)+'%'}
 function capDebt(i){return mName(i)+': долг '+rub(debtM(i))}
 function renderReport(){
-  var lo=minAll(), n=S.rp||(CUR-lo+1), from=Math.max(lo,CUR-n+1), w0=CUR-11, i, plan=0, fact=0, exp=0, l=live();
-  for(i=from;i<=CUR;i++){plan+=planM(i);fact+=factM(i);exp+=expM(i)}
-  var res=fact-exp, pct=plan?Math.round(fact/plan*100):0, dEnd=debtM(CUR);
-  var per=from===CUR?mName(CUR):(mShort(from)+' '+mY(from)+' — '+mShort(CUR)+' '+mY(CUR));
+  var lo=minAll(), end=S.rp?Math.max(lo,Math.min(CUR,S.reportEnd)):CUR, n=S.rp||(CUR-lo+1), from=Math.max(lo,end-n+1), w0=end-11, i, plan=0, fact=0, exp=0, l=live();
+  for(i=from;i<=end;i++){plan+=planM(i);fact+=factM(i);exp+=expM(i)}
+  var res=fact-exp, pct=plan?Math.round(fact/plan*100):0, dEnd=debtM(end);
+  var per=from===end?mName(end):(mShort(from)+' '+mY(from)+' — '+mShort(end)+' '+mY(end));
   var h='<div class="head"><div><h1 class="h1">Отчёт</h1><p>'+per+'</p></div><div class="chips" role="group" aria-label="Период">';
   [[1,'Месяц'],[3,'3 месяца'],[6,'Полгода'],[12,'Год'],[0,'Всё время']].forEach(function(p){h+='<button class="chip" data-act="rp" data-id="'+p[0]+'" aria-pressed="'+(S.rp===p[0])+'">'+p[1]+'</button>'});
-  h+='</div></div><div class="stack">';
-  h+='<dl class="kpis"><div class="kpi"><dt>Начислено аренды</dt><dd>'+rub(plan)+'</dd></div><div class="kpi"><dt>Получено</dt><dd>'+rub(fact)+'<small>собираемость '+pct+'%</small></dd></div><div class="kpi"><dt>Расходы</dt><dd>'+rub(exp)+'</dd></div><div class="kpi"><dt>Результат</dt><dd class="'+(res<0?'neg':'pos')+'">'+rub(res)+'</dd></div><div class="kpi"><dt>Долг сейчас</dt><dd class="'+(dEnd?'neg':'')+'">'+rub(dEnd)+'</dd></div><div class="kpi"><dt>Занято</dt><dd>'+fmt(l.leased)+' м²<small>свободно '+l.vac+' м²</small></dd></div></dl>';
+  h+='</div></div>'+(S.rp?'<div style="display:flex;justify-content:flex-end;margin-bottom:12px">'+mStep('report-month',end,lo,CUR)+'</div>':'')+'<div class="stack">';
+  h+='<dl class="kpis"><div class="kpi"><dt>Начислено аренды</dt><dd>'+rub(plan)+'</dd></div><div class="kpi"><dt>Получено</dt><dd>'+rub(fact)+'<small>собираемость '+pct+'%</small></dd></div><div class="kpi"><dt>Расходы</dt><dd>'+rub(exp)+'</dd></div><div class="kpi"><dt>Результат</dt><dd class="'+(res<0?'neg':'pos')+'">'+rub(res)+'</dd></div><div class="kpi"><dt>Долг на конец периода</dt><dd class="'+(dEnd?'neg':'')+'">'+rub(dEnd)+'</dd></div><div class="kpi"><dt>Занято сейчас</dt><dd>'+fmt(l.leased)+' м²<small>свободно '+l.vac+' м²</small></dd></div></dl>';
   h+='<div class="cols">';
-  var mx=1; for(i=w0;i<=CUR;i++) mx=Math.max(mx,planM(i));
-  h+='<section class="card"><div class="card-h"><h2>Аренда по месяцам</h2></div><p class="capline" id="capRent">'+capRent(CUR)+'</p><div class="bars">';
-  for(i=w0;i<=CUR;i++){var p=planM(i), f=Math.min(factM(i),p);
+  var mx=1; for(i=w0;i<=end;i++) mx=Math.max(mx,planM(i));
+  h+='<section class="card"><div class="card-h"><h2>Аренда по месяцам</h2></div><p class="capline" id="capRent">'+capRent(end)+'</p><div class="bars">';
+  for(i=w0;i<=end;i++){var p=planM(i), f=Math.min(factM(i),p);
     h+='<button class="bar-c'+(i<from?' off':'')+'" data-cap="'+esc(capRent(i))+'" data-cap-for="capRent" aria-label="'+esc(capRent(i))+'"><span class="bar-t" style="height:'+Math.round(p/mx*100)+'%"><i style="height:'+(p?Math.round(f/p*100):0)+'%"></i></span></button>';}
-  h+='</div><div class="bar-x" aria-hidden="true">'; for(i=w0;i<=CUR;i++) h+='<span>'+mShort(i)+'</span>'; h+='</div><div class="keys"><span><i></i>получено</span><span><i class="t"></i>начислено</span></div></section>';
-  var W=300,H=104,x0=8,x1=292,yb=80,mxD=1,pts=[]; for(i=w0;i<=CUR;i++) mxD=Math.max(mxD,debtM(i));
+  h+='</div><div class="bar-x" aria-hidden="true">'; for(i=w0;i<=end;i++) h+='<span>'+mShort(i)+'</span>'; h+='</div><div class="keys"><span><i></i>получено</span><span><i class="t"></i>начислено</span></div></section>';
+  var W=300,H=104,x0=8,x1=292,yb=80,mxD=1,pts=[]; for(i=w0;i<=end;i++) mxD=Math.max(mxD,debtM(i));
   for(i=0;i<12;i++) pts.push([x0+(x1-x0)*i/11, yb-debtM(w0+i)/mxD*62]);
   var line=pts.map(function(p,k){return (k?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)}).join(' ');
-  h+='<section class="card"><div class="card-h"><h2>Долг арендаторов</h2></div><p class="capline" id="capDebt">'+capDebt(CUR)+'</p><svg class="trend" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Долг по месяцам">';
+  h+='<section class="card"><div class="card-h"><h2>Долг арендаторов</h2></div><p class="capline" id="capDebt">'+capDebt(end)+'</p><svg class="trend" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Долг по месяцам">';
   h+='<line class="gx" x1="'+x0+'" y1="'+yb+'" x2="'+x1+'" y2="'+yb+'"/><line class="gx" x1="'+x0+'" y1="18" x2="'+x1+'" y2="18" stroke-dasharray="2 3"/><path class="ar" d="'+line+' L'+x1+' '+yb+' L'+x0+' '+yb+' Z"/><path class="ln" d="'+line+'"/><circle class="dot" cx="'+pts[11][0]+'" cy="'+pts[11][1].toFixed(1)+'" r="4.2"/>';
   [0,4,8,11].forEach(function(k){h+='<text x="'+pts[k][0].toFixed(1)+'" y="'+(yb+13)+'" text-anchor="'+(k===0?'start':k===11?'end':'middle')+'">'+mShort(w0+k)+'</text>'});
   for(i=0;i<12;i++) h+='<rect class="hit" tabindex="0" x="'+(pts[i][0]-12.9).toFixed(1)+'" y="6" width="25.8" height="'+(yb-6)+'" data-cap="'+esc(capDebt(w0+i))+'" data-cap-for="capDebt" aria-label="'+esc(capDebt(w0+i))+'"/>';
   h+='</svg><div class="fl-list" style="margin-top:6px">';
-  var ds=T.filter(function(t){return debt(t)>0}).sort(function(a,b){return debt(b)-debt(a)});
+  var reportDebt=function(t){var d=t.prev+ledDebt(t,end);S.utils.forEach(function(u){if(u.m<=end)u.rows.forEach(function(r){if(r.t===t.id&&!r.paid)d+=r.sum})});return d};
+  var reportMonths=function(t){return Object.keys(t.led).filter(function(k){return +k<=end&&t.led[k].due>t.led[k].paid}).length};
+  var ds=T.filter(function(t){return reportDebt(t)>0}).sort(function(a,b){return reportDebt(b)-reportDebt(a)});
   if(!ds.length) h+='<p class="hint">Должников нет</p>';
-  ds.forEach(function(t){h+='<button class="fl-row" data-act="open-t" data-id="'+t.id+'"><span class="who"><b>'+esc(t.n)+'</b><span>'+(monthsDue(t)?monthsDue(t)+' '+plural(monthsDue(t),'месяц','месяца','месяцев')+' без оплаты':'долг')+'</span></span><span class="amt" style="color:var(--debt)">'+rub(debt(t))+'</span>'+CHEV+'</button>'});
+  ds.forEach(function(t){h+='<button class="fl-row" data-act="open-t" data-id="'+t.id+'"><span class="who"><b>'+esc(t.n)+'</b><span>'+(reportMonths(t)?reportMonths(t)+' '+plural(reportMonths(t),'месяц','месяца','месяцев')+' без оплаты':'долг')+'</span></span><span class="amt" style="color:var(--debt)">'+rub(reportDebt(t))+'</span>'+CHEV+'</button>'});
   h+='</div></section>';
-  var byCat={}, mc=1; S.expenses.forEach(function(e){if(e.m>=from&&e.m<=CUR)byCat[e.cat]=(byCat[e.cat]||0)+e.sum});
+  var byCat={}, mc=1; S.expenses.forEach(function(e){if(e.m>=from&&e.m<=end)byCat[e.cat]=(byCat[e.cat]||0)+e.sum});
   var cl=CATS.filter(function(c){return byCat[c.k]>0}).sort(function(a,b){return byCat[b.k]-byCat[a.k]}); cl.forEach(function(c){mc=Math.max(mc,byCat[c.k])});
   h+='<section class="card"><div class="card-h"><h2>Расходы по типам</h2><span class="side">'+rub(exp)+'</span></div>';
   if(!cl.length) h+='<p class="hint" style="margin-top:0">Расходов нет</p>';
   cl.forEach(function(c){h+='<div class="cat-row"><span class="cat-top"><span>'+c.n+'</span><b>'+rub(byCat[c.k])+' · '+Math.round(byCat[c.k]/exp*100)+'%</b></span><span class="hbar"><i style="width:'+Math.max(2,Math.round(byCat[c.k]/mc*100))+'%"></i></span></div>'});
   h+='</section>';
-  h+='<section class="card"><div class="card-h"><h2>Площади</h2><span class="side">'+Math.round(l.leased/l.total*100)+'% сдано</span></div>';
+  h+='<section class="card"><div class="card-h"><h2>Площади сейчас</h2><span class="side">'+Math.round(l.leased/l.total*100)+'% сдано</span></div>';
   FL.forEach(function(f){
     var zs=zonesOf(f);
     h+='<div class="occ"><span class="n">'+flNum(f)+'</span><span class="b" role="img" aria-label="'+esc(flName(f)+': '+zs.map(function(z){var i=zi(z);return i.n+' '+i.a+' м²'}).join(', '))+'">';
@@ -1050,8 +1052,8 @@ function renderReport(){
   });
   h+='<div class="legend"><span><i style="background:var(--glass-2)"></i>сдано</span><span><i style="background:var(--debt-g2)"></i>долг</span><span><i class="v" style="background:var(--idle-soft)"></i>свободно</span></div></section>';
   h+='<section class="card span2"><div class="card-h"><h2>По месяцам</h2></div><div class="tbl-w"><table class="tbl"><thead><tr><th>Месяц</th><th>Начислено</th><th>Получено</th><th>%</th><th>Расходы</th><th>Результат</th><th>Долг на конец</th></tr></thead><tbody>';
-  for(i=CUR;i>=from;i--){var a=planM(i),b=factM(i),e=expM(i); h+='<tr><td>'+mName(i)+'</td><td>'+fmt(a)+'</td><td>'+fmt(b)+'</td><td>'+(a?Math.round(b/a*100):0)+'</td><td>'+fmt(e)+'</td><td>'+fmt(b-e)+'</td><td>'+fmt(debtM(i))+'</td></tr>';}
-  h+='</tbody>'+(from<CUR?'<tfoot><tr><td>Итого</td><td>'+fmt(plan)+'</td><td>'+fmt(fact)+'</td><td>'+pct+'</td><td>'+fmt(exp)+'</td><td>'+fmt(res)+'</td><td>'+fmt(dEnd)+'</td></tr></tfoot>':'')+'</table></div></section>';
+  for(i=end;i>=from;i--){var a=planM(i),b=factM(i),e=expM(i); h+='<tr><td>'+mName(i)+'</td><td>'+fmt(a)+'</td><td>'+fmt(b)+'</td><td>'+(a?Math.round(b/a*100):0)+'</td><td>'+fmt(e)+'</td><td>'+fmt(b-e)+'</td><td>'+fmt(debtM(i))+'</td></tr>';}
+  h+='</tbody>'+(from<end?'<tfoot><tr><td>Итого</td><td>'+fmt(plan)+'</td><td>'+fmt(fact)+'</td><td>'+pct+'</td><td>'+fmt(exp)+'</td><td>'+fmt(res)+'</td><td>'+fmt(dEnd)+'</td></tr></tfoot>':'')+'</table></div></section>';
   h+='</div></div>';
   $('view').innerHTML=h;
 }
@@ -1171,7 +1173,7 @@ function resetScreen(){
   privateToken=null;S.unlock=monotonicEnd=0;
   S.ready=S.loadErr=S.emptyLedger=S.edit=false;
   S.floor=S.sel=S.vsel=S.esel=S.calc=S.form=S.sheetT=zdrag=B.drag=null;
-  S.tf=S.ecat='all';S.tm=S.em=S.rw=CUR;S.rp=6;S.etab='exp';S.users=[];S.isSuper=false;S.accessRole=null;S.view='zdanie';
+  S.tf=S.ecat='all';S.tm=S.em=S.rw=CUR;S.rp=6;S.reportEnd=CUR;S.etab='exp';S.users=[];S.isSuper=false;S.accessRole=null;S.view='zdanie';
   applyData({});lastFocus=null;closeSheet();closePassword();
   $('toast').hidden=true;$('toast').textContent='';$('who').textContent='';
   $('view').textContent='';$('lockbar').textContent='';$('lockbar').hidden=true;
@@ -1699,7 +1701,7 @@ function toast(msg){var t=$('toast'); t.textContent=msg; t.hidden=false; clearTi
 
 /* В режиме чтения доступны только просмотр, фильтры и собственный пароль. */
 var COMMON=['nav','close','retry','logout','pw-x','private-open','lock','floor','facade','night','zone','notif','my-password'];
-var READ=['open-t','show-floor','tf','tm','debtors','hist','recon','rc-w','rent-now','expenses-now','new-note','note-add','em','etab','ecat','exp-view','rp'];
+var READ=['open-t','show-floor','tf','tm','debtors','hist','recon','rc-w','rent-now','expenses-now','new-note','note-add','em','etab','ecat','exp-view','rp','report-month'];
 function canAct(a){
   if(a==='activate'||a==='back-login')return !S.token;
   if(a==='users'||a.indexOf('u-')===0)return isSuper();
@@ -1822,6 +1824,7 @@ document.addEventListener('click',function(ev){
     case 'calc-svc': calcRead(); S.calc.svc=id; calcSheet(); break;
     case 'calc-issue': calcIssue(); break;
     case 'rp': S.rp=parseInt(id,10); render(); break;
+    case 'report-month': if(S.rp)S.reportEnd=Math.max(minAll(),Math.min(CUR,S.reportEnd+parseInt(id,10))); render(); break;
   }
 });
 function capShow(ev){var el=ev.target.closest&&ev.target.closest('[data-cap]'); if(!el) return; var o=$(el.getAttribute('data-cap-for')); if(o) o.textContent=el.getAttribute('data-cap');}
